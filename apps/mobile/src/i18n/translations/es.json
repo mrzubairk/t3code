@@ -11951,6 +11951,8 @@
   "f685b6f885e3b148": "Volver al chat",
   "0bfb32fa43486ac7": "Ocultar archivos modificados",
   "e8ca66826fa1869f": "Mostrar archivos modificados",
+  "af9108e599eef9ba": "Ocultar árbol de archivos",
+  "58087f17fa326f0f": "Mostrar árbol de archivos",
   "2801b4df3a4d8ab8": "Seleccionar diff",
   "7a5d1c9379d91c1d": "Último turno",
   "7e1351b99dc87a64": "Turno",
@@ -11972,6 +11974,17 @@
     "."
   ],
   "f9e124abc0696b12": "La vista de diff nativa no está disponible. Se muestra el parche sin procesar.",
+  "3ca5dc33e8d2b986": "Más líneas sin cambios",
+  "113fabe9cc60a2d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " línea sin cambios"],
+        "other": [["count"], " líneas sin cambios"]
+      }
+    ]
+  ],
   "872ff6a35b52bd14": [["start"], " a ", ["end"]],
   "d5fee41d56b41893": "Extracto de archivo",
   "ceaff808ba0d18b9": ["Revisión de la PR #", ["number"]],
@@ -11980,6 +11993,8 @@
   "c48d0a86cc82958b": "La vista previa del archivo supera el límite de tamaño. Los recuentos incluyen todos los cambios.",
   "71ad2e0105adec60": "No se pudo mostrar la vista previa del archivo.",
   "2c5bf0d0534bc852": "No se pudo cargar el diff. Selecciona el archivo para reintentarlo.",
+  "1a0f17b6de2f0455": "No se pudieron cargar las líneas sin cambios de este archivo.",
+  "7f7093c3dd4d29db": "Este archivo cambió desde que se cargó el diff. Actualiza el diff para expandirlo.",
   "8787cd7cbc42d9c9": "Selecciona un diff",
   "96e7eff0afd7ffac": "Actualizar diff actual",
   "9c239cd8bbce4799": "Nombre de la cuenta",

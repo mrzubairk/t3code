@@ -17,6 +17,7 @@ import {
   reviewCommentComposerDraft,
   type ReviewInlineComment,
 } from "./reviewCommentSelection";
+import { COLLAPSED_REVIEW_FILE, expandReviewFile, openReviewGap } from "./reviewDiffExpansion";
 import { buildReviewParsedDiff, type ReviewParsedDiff } from "./reviewModel";
 
 vi.mock("diff", { spy: true });
@@ -253,6 +254,72 @@ describe("getCachedNativeReviewDiffData", () => {
     expect(parseReviewInlineComments(moved!.text, moved!.context)).toMatchObject([
       { startIndex: 3, endIndex: 3, rangeLabel: "+4", diff: "@@ -0,0 +4,1 @@\n+THREE" },
     ]);
+  });
+});
+
+describe("expandReviewFile", () => {
+  const oldLines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`);
+  const newLines = [...oldLines.slice(0, 19), "changed", "added", ...oldLines.slice(20)];
+  const parsed = buildReviewParsedDiff(
+    [
+      "diff --git a/a b/a",
+      "--- a/a",
+      "+++ b/a",
+      "@@ -17,7 +17,8 @@",
+      ...oldLines.slice(16, 19).map((line) => ` ${line}`),
+      "-line 20",
+      "+changed",
+      "+added",
+      ...oldLines.slice(20, 23).map((line) => ` ${line}`),
+    ].join("\n"),
+    "expansion",
+  );
+  if (parsed.kind !== "files") throw new Error("Expected a file");
+  const source = parsed.files[0]!;
+  const openAll = (contents: { oldLines: string[]; newLines: string[] }) =>
+    expandReviewFile(
+      source,
+      openReviewGap(openReviewGap({ ...COLLAPSED_REVIEW_FILE, contents }, 1, "all"), 25, "all"),
+    ).rows;
+
+  it("numbers opened lines as both files do, and opens nothing from a file that changed since", () => {
+    const rows = openAll({ oldLines, newLines });
+    const side = (key: "oldLineNumber" | "newLineNumber") =>
+      rows.flatMap((row) =>
+        row.kind === "line" && row[key] !== null ? [[row[key], row.content]] : [],
+      );
+    const numbered = (lines: ReadonlyArray<string>) =>
+      lines.map((line, index) => [index + 1, line]);
+    expect(side("oldLineNumber")).toEqual(numbered(oldLines));
+    expect(side("newLineNumber")).toEqual(numbered(newLines));
+
+    const edited = newLines.with(4, "edited after the diff was read");
+    const closed = expandReviewFile(source, undefined).rows;
+    expect(openAll({ oldLines, newLines: edited })).toEqual(closed);
+    expect(closed.map((row) => row.kind).filter((kind) => kind === "hunk")).toHaveLength(2);
+  });
+
+  it("keeps a comment on an opened line with that line once it is hidden again", () => {
+    const lines = openAll({ oldLines, newLines }).filter((row) => row.kind === "line");
+    const draft = reviewCommentComposerDraft(
+      {
+        sectionId: "git:working-tree",
+        sectionTitle: "Uncommitted",
+        filePath: "a",
+        lines,
+        startIndex: 4,
+        endIndex: 4,
+      },
+      "On line 5",
+    );
+    const context = { version: 1 as const, records: draft.records };
+    const file = expandReviewFile(source, undefined);
+    expect(relocateDraftReviewComments(draft.text, context, "git:working-tree", [file])).toBeNull();
+    const { rows } = buildNativeReviewDiffData({
+      parsedDiff: { ...parsed, files: [file] },
+      comments: parseReviewInlineComments(draft.text, context),
+    });
+    expect(rows.slice(1, 3).map((row) => row.kind)).toEqual(["hunk", "comment"]);
   });
 });
 

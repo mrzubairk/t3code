@@ -12,6 +12,7 @@ private val REVIEW_DIFF_EVENTS = arrayOf(
   "onPressLine",
   "onToggleComment",
   "onPressNotice",
+  "onExpandHunk",
 )
 
 class T3ReviewDiffModule : Module() {

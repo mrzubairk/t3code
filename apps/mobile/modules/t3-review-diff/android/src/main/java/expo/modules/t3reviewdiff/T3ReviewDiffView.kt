@@ -32,6 +32,7 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   private val onPressLine by EventDispatcher()
   private val onToggleComment by EventDispatcher()
   private val onPressNotice by EventDispatcher()
+  private val onExpandHunk by EventDispatcher()
   private var rows: List<DiffRow> = emptyList()
   private var visibleRows: List<DiffRow> = emptyList()
   private var visibleRowIndices = IntArray(0)
@@ -443,6 +444,19 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
       "notice" -> if (gesture == "tap" && row.actionable) {
         onPressNotice(mapOf("rowId" to row.id, "fileId" to row.resolvedFileId))
       }
+      "hunk" -> if (gesture == "tap" && row.expand.isNotEmpty()) {
+        onExpandHunk(
+          mapOf(
+            "rowId" to row.id,
+            "fileId" to row.resolvedFileId,
+            "direction" to when (target) {
+              RowTapTarget.EXPAND_UP -> "up"
+              RowTapTarget.EXPAND_DOWN -> "down"
+              else -> "all"
+            },
+          ),
+        )
+      }
       "line" -> {
         val payload = mutableMapOf<String, Any>(
           "rowId" to row.id,
@@ -513,9 +527,11 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 }
 
-private enum class RowTapTarget {
+internal enum class RowTapTarget {
   ROW,
-  VIEWED_CHECKBOX
+  VIEWED_CHECKBOX,
+  EXPAND_UP,
+  EXPAND_DOWN
 }
 
 private enum class HorizontalPanKind {
@@ -551,7 +567,9 @@ internal data class DiffRow(
   /** A notice that reports taps through `onPressNotice`. */
   val actionable: Boolean = false,
   /** Where a cut line's note starts in `content`. */
-  val noteStart: Int? = null
+  val noteStart: Int? = null,
+  /** A hunk row standing for hidden lines: which chevrons it offers (`up`, `down`, `both`, `all`). */
+  val expand: String = ""
 ) {
   val resolvedFileId: String get() = fileId.ifEmpty { id }
   val isPlainAscii: Boolean = content.all { it in ' '..'~' }
@@ -791,7 +809,7 @@ private class DiffCanvasView(context: Context) : View(context) {
           ) {
             RowTapTarget.VIEWED_CHECKBOX
           } else {
-            RowTapTarget.ROW
+            expandTapTarget(hit.row.expand, event.x, density)
           }
           onRowTap?.invoke(hit.row, "tap", target)
         }
@@ -1029,6 +1047,11 @@ private class DiffCanvasView(context: Context) : View(context) {
       (124 * density).toInt()
     }
     "line" -> codeWrap.rowHeight(row, style.rowHeightPx.toInt())
+    "hunk" -> if (row.expand.isEmpty()) {
+      style.rowHeightPx.toInt()
+    } else {
+      max(style.rowHeightPx.toInt(), (EXPAND_TARGET_DP * density).toInt())
+    }
     else -> style.rowHeightPx.toInt()
   }.coerceAtLeast(1)
 
@@ -1212,6 +1235,10 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   private fun drawHunkRow(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
     fill(canvas, theme.hunkBackground, 0f, top.toFloat(), width.toFloat(), bottom.toFloat())
+    if (row.expand.isNotEmpty()) {
+      drawExpandControls(canvas, row, top, bottom)
+      return
+    }
     drawing.configureMonospacePaint(
       color = theme.hunkText,
       size = style.hunkFontSizePx,
@@ -1225,6 +1252,32 @@ private class DiffCanvasView(context: Context) : View(context) {
         textPaint,
       )
     }
+  }
+
+  private fun drawExpandControls(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
+    val targetWidth = EXPAND_TARGET_DP * density
+    val controls = if (row.expand == "both") listOf("up", "down") else listOf(row.expand)
+    controls.forEachIndexed { index, control ->
+      drawing.drawExpandChevron(
+        canvas,
+        (index + 0.5f) * targetWidth,
+        (top + bottom) / 2f,
+        control,
+      )
+    }
+    drawing.configureUiPaint(
+      paint = textPaint,
+      color = theme.mutedText,
+      size = style.fileHeaderSubtextFontSizePx,
+      weight = style.fileHeaderSubtextFontWeight,
+    )
+    val textX = controls.size * targetWidth
+    canvas.drawText(
+      ellipsize(row.text, textPaint, width - textX - style.fileHeaderHorizontalPaddingPx),
+      textX,
+      centeredBaseline(top, bottom, textPaint),
+      textPaint,
+    )
   }
 
   private fun drawNoticeRow(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
@@ -1476,6 +1529,20 @@ private fun centeredBaseline(top: Int, bottom: Int, paint: Paint): Float {
 private const val ELLIPSIZE_MAX_CHARS = 500
 private const val FILE_HEADER_COUNT_GAP_DP = 4f
 
+/** Width of each chevron's tap target and the height of a row holding them. */
+private const val EXPAND_TARGET_DP = 44f
+
+/** Chevrons fill the row from its start; the rest of it, or a lone `all` chevron, shows every line. */
+internal fun expandTapTarget(expand: String, x: Float, density: Float): RowTapTarget {
+  val index = (x / (EXPAND_TARGET_DP * density)).toInt()
+  return when {
+    index == 0 && (expand == "up" || expand == "both") -> RowTapTarget.EXPAND_UP
+    index == 0 && expand == "down" -> RowTapTarget.EXPAND_DOWN
+    index == 1 && expand == "both" -> RowTapTarget.EXPAND_DOWN
+    else -> RowTapTarget.ROW
+  }
+}
+
 private fun ellipsize(value: String, paint: Paint, width: Float): String {
   val truncated = value.length > ELLIPSIZE_MAX_CHARS
   val capEnd = surrogateSafeEnd(value, ELLIPSIZE_MAX_CHARS)
@@ -1533,6 +1600,7 @@ private fun parseRows(value: String, isCancelled: () -> Boolean): List<DiffRow> 
         tone = row.optString("tone"),
         actionable = row.optBoolean("actionable"),
         noteStart = row.optNullableInt("noteStart"),
+        expand = row.optString("expand"),
       )
     }
   } catch (_: Exception) {

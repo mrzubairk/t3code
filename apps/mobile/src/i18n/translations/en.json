@@ -11754,6 +11754,8 @@
   "f685b6f885e3b148": "Back to chat",
   "0bfb32fa43486ac7": "Hide changed files",
   "e8ca66826fa1869f": "Show changed files",
+  "af9108e599eef9ba": "Hide file tree",
+  "58087f17fa326f0f": "Show file tree",
   "2801b4df3a4d8ab8": "Select diff",
   "7a5d1c9379d91c1d": "Latest turn",
   "7e1351b99dc87a64": "Turn",
@@ -11776,6 +11778,17 @@
     "cannot be listed."
   ],
   "f9e124abc0696b12": "Native diff view unavailable. Showing the raw patch.",
+  "3ca5dc33e8d2b986": "More unchanged lines",
+  "113fabe9cc60a2d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unchanged line"],
+        "other": [["count"], " unchanged lines"]
+      }
+    ]
+  ],
   "872ff6a35b52bd14": [["start"], " to ", ["end"]],
   "d5fee41d56b41893": "File excerpt",
   "ceaff808ba0d18b9": ["PR #", ["number"], " review"],
@@ -11784,6 +11797,8 @@
   "c48d0a86cc82958b": "File preview exceeds the size limit. Counts include all changes.",
   "71ad2e0105adec60": "Could not display file preview.",
   "2c5bf0d0534bc852": "Could not load diff. Select the file to retry.",
+  "1a0f17b6de2f0455": "Could not load this file's unchanged lines.",
+  "7f7093c3dd4d29db": "This file changed since the diff was loaded. Refresh the diff to expand it.",
   "8787cd7cbc42d9c9": "Select a diff",
   "96e7eff0afd7ffac": "Refresh current diff",
   "9c239cd8bbce4799": "Account name",

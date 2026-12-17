@@ -11978,6 +11978,8 @@
   "f685b6f885e3b148": "Zurück zum Chat",
   "0bfb32fa43486ac7": "Geänderte Dateien ausblenden",
   "e8ca66826fa1869f": "Geänderte Dateien anzeigen",
+  "af9108e599eef9ba": "Dateibaum ausblenden",
+  "58087f17fa326f0f": "Dateibaum anzeigen",
   "2801b4df3a4d8ab8": "Diff auswählen",
   "7a5d1c9379d91c1d": "Letzte Runde",
   "7e1351b99dc87a64": "Runde",
@@ -11999,6 +12001,17 @@
     " können nicht aufgelistet werden."
   ],
   "f9e124abc0696b12": "Native Diff-Ansicht nicht verfügbar. Der rohe Patch wird angezeigt.",
+  "3ca5dc33e8d2b986": "Weitere unveränderte Zeilen",
+  "113fabe9cc60a2d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unveränderte Zeile"],
+        "other": [["count"], " unveränderte Zeilen"]
+      }
+    ]
+  ],
   "872ff6a35b52bd14": [["start"], " bis ", ["end"]],
   "d5fee41d56b41893": "Dateiauszug",
   "ceaff808ba0d18b9": ["Review von PR #", ["number"]],
@@ -12007,6 +12020,8 @@
   "c48d0a86cc82958b": "Die Dateivorschau überschreitet die Größenbegrenzung. Die Zahlen umfassen alle Änderungen.",
   "71ad2e0105adec60": "Die Dateivorschau konnte nicht angezeigt werden.",
   "2c5bf0d0534bc852": "Diff konnte nicht geladen werden. Wähle die Datei, um es erneut zu versuchen.",
+  "1a0f17b6de2f0455": "Die unveränderten Zeilen dieser Datei konnten nicht geladen werden.",
+  "7f7093c3dd4d29db": "Diese Datei hat sich seit dem Laden des Diffs geändert. Aktualisiere den Diff, um sie auszuklappen.",
   "8787cd7cbc42d9c9": "Diff auswählen",
   "96e7eff0afd7ffac": "Aktuellen Diff aktualisieren",
   "9c239cd8bbce4799": "Kontoname",

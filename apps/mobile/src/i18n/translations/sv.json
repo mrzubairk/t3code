@@ -11845,6 +11845,8 @@
   "f685b6f885e3b148": "Tillbaka till chatten",
   "0bfb32fa43486ac7": "Dölj ändrade filer",
   "e8ca66826fa1869f": "Visa ändrade filer",
+  "af9108e599eef9ba": "Dölj filträd",
+  "58087f17fa326f0f": "Visa filträd",
   "2801b4df3a4d8ab8": "Välj diff",
   "7a5d1c9379d91c1d": "Senaste omgången",
   "7e1351b99dc87a64": "Omgång",
@@ -11866,6 +11868,17 @@
     " kan inte listas."
   ],
   "f9e124abc0696b12": "Den inbyggda diff-vyn är inte tillgänglig. Visar den råa patchen.",
+  "3ca5dc33e8d2b986": "Fler oförändrade rader",
+  "113fabe9cc60a2d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oförändrad rad"],
+        "other": [["count"], " oförändrade rader"]
+      }
+    ]
+  ],
   "872ff6a35b52bd14": [["start"], " till ", ["end"]],
   "d5fee41d56b41893": "Filutdrag",
   "ceaff808ba0d18b9": ["Granskning av PR #", ["number"]],
@@ -11874,6 +11887,8 @@
   "c48d0a86cc82958b": "Filförhandsvisningen överskrider storleksgränsen. Antalen inkluderar alla ändringar.",
   "71ad2e0105adec60": "Kunde inte visa filförhandsvisningen.",
   "2c5bf0d0534bc852": "Kunde inte läsa in diffen. Välj filen för att försöka igen.",
+  "1a0f17b6de2f0455": "Det gick inte att läsa in filens oförändrade rader.",
+  "7f7093c3dd4d29db": "Filen har ändrats sedan diffen lästes in. Uppdatera diffen för att fälla ut den.",
   "8787cd7cbc42d9c9": "Välj en diff",
   "96e7eff0afd7ffac": "Uppdatera aktuell diff",
   "9c239cd8bbce4799": "Kontonamn",

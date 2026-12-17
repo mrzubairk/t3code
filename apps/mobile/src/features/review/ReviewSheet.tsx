@@ -1,9 +1,8 @@
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { LegendList } from "@legendapp/list/react-native";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
@@ -14,6 +13,7 @@ import {
   type ReactElement,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -54,7 +54,8 @@ import {
   type NativeReviewDiffViewHandle,
   resolveNativeReviewDiffView,
 } from "../diffs/nativeReviewDiffSurface";
-import { NATIVE_REVIEW_DIFF_CONTENT_WIDTH } from "./nativeReviewDiffAdapter";
+import { NATIVE_REVIEW_DIFF_CONTENT_WIDTH, nativeReviewRowId } from "./nativeReviewDiffAdapter";
+import type { ReviewExpandDirection } from "./reviewDiffExpansion";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
 import { useReviewDiffData } from "./useReviewDiffData";
 import { useReviewDiffPrewarming } from "./useReviewDiffPrewarming";
@@ -67,6 +68,13 @@ import {
 } from "./useReviewCommentSelectionController";
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
+import {
+  ReviewFileStats,
+  ReviewFileTree,
+  useReviewFileTree,
+  type ReviewFileTreeState,
+  type ReviewNavigatorFile,
+} from "./ReviewFileTree";
 import { buildReviewSectionMenu } from "./review-section-menu";
 import { reportShowcaseSceneRendered } from "../showcase/showcaseRenderSignal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -77,10 +85,13 @@ function ReviewHeader(
     readonly sectionMenu: ReturnType<typeof buildReviewSectionMenu>;
     readonly showSectionToolbar: boolean;
     readonly showChangedFilesToggle: boolean;
+    /** Switches this page between the diffs and the file tree; null where the tree is a pane. */
+    readonly fileTreeToggle: { readonly shown: boolean; readonly onPress: () => void } | null;
     readonly selectedRepositoryKey: string | null;
     readonly onSelectRepository: (key: string | null) => void;
     readonly fileFilter: ReturnType<typeof useHideTestFilesPreference>;
     readonly onSelectSection: (sectionId: string) => void;
+    readonly guardBack: boolean;
     readonly onReturnToThread: () => void;
   },
 ) {
@@ -102,6 +113,7 @@ function ReviewHeader(
       title={presentation.title}
       subtitle={presentation.subtitle}
       onBack={props.onReturnToThread}
+      guardBack={props.guardBack}
       hideBottomBorder
       backInSplitView={{ accessibilityLabel: gt`Back to chat`, icon: "chevron.left" }}
       actions={
@@ -116,7 +128,18 @@ function ReviewHeader(
                 onPress: toggleAuxiliaryPane,
               },
             ]
-          : undefined
+          : props.fileTreeToggle
+            ? [
+                {
+                  accessibilityLabel: props.fileTreeToggle.shown
+                    ? gt`Hide file tree`
+                    : gt`Show file tree`,
+                  icon: "list.bullet.indent",
+                  selected: props.fileTreeToggle.shown,
+                  onPress: props.fileTreeToggle.onPress,
+                },
+              ]
+            : undefined
       }
       menus={[
         ...(presentation.gitMenu ? [presentation.gitMenu] : []),
@@ -347,13 +370,6 @@ export function ReviewSelectionActionBar(props: {
   );
 }
 
-interface ReviewNavigatorFile {
-  readonly id: string;
-  readonly path: string;
-  readonly additions: number;
-  readonly deletions: number;
-}
-
 const ReviewFileNavigatorRow = function ReviewFileNavigatorRow(props: {
   readonly file: ReviewNavigatorFile;
   readonly selected: boolean;
@@ -376,20 +392,9 @@ const ReviewFileNavigatorRow = function ReviewFileNavigatorRow(props: {
       >
         {file.path}
       </Text>
-      {file.additions > 0 || file.deletions > 0 ? (
-        <View className="mt-1 flex-row gap-2">
-          {file.additions > 0 ? (
-            <Text className="text-2xs font-t3-bold text-adaptive-emerald-700-300">
-              +{formatDiffCount(file.additions)}
-            </Text>
-          ) : null}
-          {file.deletions > 0 ? (
-            <Text className="text-2xs font-t3-bold text-adaptive-rose-700-300">
-              −{formatDiffCount(file.deletions)}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
+      <View className="mt-1">
+        <ReviewFileStats file={file} />
+      </View>
     </PaneListItem>
   );
 };
@@ -401,11 +406,20 @@ interface ReviewFileNavigatorHandle {
 interface ReviewFileNavigatorProps {
   readonly files: ReadonlyArray<ReviewNavigatorFile>;
   readonly sectionId: string | null;
+  readonly tree: ReviewFileTreeState;
   readonly onSelectFile: (fileId: string | null) => void;
+  readonly onOpenFromTree: (fileId: string) => void;
   readonly ref?: Ref<ReviewFileNavigatorHandle>;
 }
 
-function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFileNavigatorProps) {
+function ReviewFileNavigator({
+  files,
+  sectionId,
+  tree,
+  onSelectFile,
+  onOpenFromTree,
+  ref,
+}: ReviewFileNavigatorProps) {
   const [fileSelection, setFileSelection] = useState<{
     readonly sectionId: string | null;
     readonly fileId: string | null;
@@ -461,20 +475,40 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
           },
         )}`}
         hideBottomBorder
+        actions={[
+          {
+            accessibilityLabel: tree.enabled ? gt`Hide file tree` : gt`Show file tree`,
+            icon: "list.bullet.indent",
+            selected: tree.enabled,
+            onPress: tree.toggle,
+          },
+        ]}
       />
       <ScreenContent insetHorizontal>
-        <LegendList
-          renderScrollComponent={NativeScrollView}
-          data={files}
-          // Rows keep their callback until extraData changes; it reads collapsed files.
-          extraData={[selectedFileId, handleSelectFile]}
-          keyExtractor={(file) => file.id}
-          estimatedItemSize={64}
-          recycleItems
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 8 }}
-          renderItem={renderFile}
-        />
+        {tree.enabled ? (
+          <ReviewFileTree
+            files={files}
+            tree={tree}
+            selectedFileId={selectedFileId}
+            onSelectFile={(fileId) => {
+              setFileSelection({ sectionId, fileId });
+              onOpenFromTree(fileId);
+            }}
+          />
+        ) : (
+          <LegendList
+            renderScrollComponent={NativeScrollView}
+            data={files}
+            // Rows keep their callback until extraData changes; it reads collapsed files.
+            extraData={[selectedFileId, handleSelectFile]}
+            keyExtractor={(file) => file.id}
+            estimatedItemSize={64}
+            recycleItems
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 8 }}
+            renderItem={renderFile}
+          />
+        )}
       </ScreenContent>
     </SheetPane>
   );
@@ -540,6 +574,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     pendingReviewCommentCount,
     sectionFiles,
     loadVisibleFile,
+    expandHiddenLines,
     isPending: areFilePatchesPending,
   } = useReviewDiffData({
     threadKey: reviewCache.threadKey,
@@ -594,19 +629,22 @@ export function ReviewSheet(props: ReviewSheetProps) {
       : undefined,
   });
   const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
-  const [quotedToastCount, setQuotedToastCount] = useState(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismisses the quote confirmation toast after a short delay
+  const [toast, setToast] = useState<{
+    readonly message: string;
+    readonly tone: "default" | "warning";
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismisses the toast after a short delay
   useEffect(() => {
-    if (quotedToastCount === 0) return;
-    const timer = setTimeout(() => setQuotedToastCount(0), 2200);
+    if (toast === null) return;
+    const timer = setTimeout(() => setToast(null), toast.tone === "warning" ? 4000 : 2200);
     return () => clearTimeout(timer);
-  }, [quotedToastCount]);
+  }, [toast]);
   const commentSelection = useReviewCommentSelectionController({
     environmentId,
     threadId,
     selectedSection,
     nativeReviewDiffData,
-    onQuoted: () => setQuotedToastCount((count) => count + 1),
+    onQuoted: () => setToast({ message: gt`Quoted in draft`, tone: "default" }),
   });
   const selectionBottomInset =
     commentSelection.selectionAction === null
@@ -618,11 +656,57 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const reviewContentKey = selectedSection
     ? `${selectedSection.id}:${selectedRepository?.key ?? ""}`
     : null;
+  const fileTree = useReviewFileTree();
+  // The file last opened from the tree, by path as ids change on refresh, and whether it still shows.
+  const [treeVisit, setTreeVisit] = useState<{
+    readonly contentKey: string | null;
+    readonly path: string;
+    readonly reading: boolean;
+  } | null>(null);
+  if (treeVisit !== null && treeVisit.contentKey !== reviewContentKey) setTreeVisit(null);
+  const visitedFileId =
+    nativeReviewDiffData.files.find((file) => file.path === treeVisit?.path)?.id ?? null;
+  const openedPath =
+    fileTree.enabled && treeVisit?.reading && visitedFileId !== null ? treeVisit.path : null;
+
+  const parsedDiffNotice =
+    parsedDiff.kind === "files" || parsedDiff.kind === "raw" ? parsedDiff.notice : null;
+  const hasCachedSelectedDiff = selectedSection?.diff != null;
+  const hasAnyCachedDiff = reviewSections.some((section) => section.diff != null);
+  const sectionMenu = buildReviewSectionMenu(reviewSections);
+  const { showConnectionNotice, showSectionToolbar } = resolveReviewAvailability({
+    hasEnvironmentPresentation: environment.isReady,
+    isEnvironmentConnected: isEnvironmentReady,
+    hasCachedSelectedDiff,
+    hasAnyCachedDiff,
+  });
+  const showChangedFilesPane =
+    !showConnectionNotice &&
+    selectedSection !== null &&
+    parsedDiff.kind === "files" &&
+    NativeReviewDiffView !== null;
+  const showChangedFilesToggle = panes.supportsAuxiliaryPane && showChangedFilesPane;
+
+  const allFilesHidden = reviewFiles.length === 0 && fileFilter.hiddenCount > 0;
+  // Without a column for the changed files, the tree takes the page and leads on to the diffs.
+  const treeTakesPage = fileTree.enabled && showChangedFilesPane && !panes.supportsAuxiliaryPane;
+  const readingFromTree = treeTakesPage && openedPath !== null;
+  const treeShown = treeTakesPage && !readingFromTree && !allFilesHidden;
+
+  const shownDiffData = useMemo(() => {
+    if (treeShown) return { ...nativeReviewDiffData, files: [], rows: [] };
+    if (openedPath === null) return nativeReviewDiffData;
+    const files = nativeReviewDiffData.files.filter((file) => file.path === openedPath);
+    const fileIds = new Set<string | undefined>(files.map((file) => file.id));
+    const rows = nativeReviewDiffData.rows.filter((row) => fileIds.has(row.fileId));
+    return { ...nativeReviewDiffData, files, rows };
+  }, [nativeReviewDiffData, openedPath, treeShown]);
+  const shownDiffKey = openedPath === null ? reviewContentKey : `${reviewContentKey}:${openedPath}`;
   const nativeBridge = useNativeReviewDiffBridge({
     threadKey: reviewCache.threadKey,
-    sectionId: reviewContentKey,
+    sectionId: shownDiffKey,
     diff: selectedSection?.diff,
-    data: nativeReviewDiffData,
+    data: shownDiffData,
     collapsedFileIds,
     viewedFileIds,
     selectedRowIds: commentSelection.selectedRowIds,
@@ -651,12 +735,24 @@ export function ReviewSheet(props: ReviewSheetProps) {
       key === null || !selectedSection ? null : { sectionId: selectedSection.id, key },
     );
   };
-  const handleSelectFile = async (fileId: string | null) => {
+  const revealFile = (fileId: string | null) => {
     loadVisibleFile(fileId, true);
     commentSelection.clearSelection();
     if (fileId !== null && collapsedFileIds.includes(fileId)) {
       toggleExpandedFile(fileId);
     }
+  };
+  /** Shows one file's diff alone; from the tree beside it, picking that file again shows them all. */
+  const handleOpenFromTree = (fileId: string) => {
+    const path = nativeReviewDiffData.files.find((file) => file.id === fileId)?.path;
+    if (path === undefined) return;
+    revealFile(fileId);
+    setTreeVisit(
+      path === openedPath ? null : { contentKey: reviewContentKey, path, reading: true },
+    );
+  };
+  const handleSelectFile = async (fileId: string | null) => {
+    revealFile(fileId);
     const nativeView = nativeReviewDiffViewRef.current;
     if (!nativeView) return;
     const result = await settlePromise(() =>
@@ -679,7 +775,9 @@ export function ReviewSheet(props: ReviewSheetProps) {
       ref={reviewFileNavigatorRef}
       files={nativeReviewDiffData.files}
       sectionId={selectedSection?.id ?? null}
+      tree={fileTree}
       onSelectFile={(fileId) => void handleSelectFile(fileId)}
+      onOpenFromTree={handleOpenFromTree}
     />
   );
 
@@ -691,6 +789,23 @@ export function ReviewSheet(props: ReviewSheetProps) {
     }
   };
 
+  const handleExpandHunk = async (
+    event: NativeSyntheticEvent<{
+      readonly rowId?: string;
+      readonly fileId?: string;
+      readonly direction?: ReviewExpandDirection;
+    }>,
+  ) => {
+    const { rowId, fileId, direction } = event.nativeEvent;
+    const file = reviewFiles.find((candidate) => candidate.id === fileId);
+    const row = file?.rows.find((candidate) => nativeReviewRowId(file.id, candidate) === rowId);
+    if (!file || row?.kind !== "hunk" || !row.hidden || !direction) return;
+    // A range picked before its file grew would end on the wrong line.
+    commentSelection.clearSelection();
+    const problem = await expandHiddenLines(file, row.hidden, direction);
+    if (problem) setToast({ message: problem, tone: "warning" });
+  };
+
   const handleNativeToggleViewedFile = (
     event: NativeSyntheticEvent<{ readonly fileId?: string }>,
   ) => {
@@ -700,17 +815,6 @@ export function ReviewSheet(props: ReviewSheetProps) {
     }
   };
 
-  const parsedDiffNotice =
-    parsedDiff.kind === "files" || parsedDiff.kind === "raw" ? parsedDiff.notice : null;
-  const hasCachedSelectedDiff = selectedSection?.diff != null;
-  const hasAnyCachedDiff = reviewSections.some((section) => section.diff != null);
-  const sectionMenu = buildReviewSectionMenu(reviewSections);
-  const { showConnectionNotice, showSectionToolbar } = resolveReviewAvailability({
-    hasEnvironmentPresentation: environment.isReady,
-    isEnvironmentConnected: isEnvironmentReady,
-    hasCachedSelectedDiff,
-    hasAnyCachedDiff,
-  });
   const handleRetryEnvironment = () => {
     void retryEnvironment(environmentId);
   };
@@ -733,14 +837,17 @@ export function ReviewSheet(props: ReviewSheetProps) {
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 
-  const showChangedFilesPane =
-    !showConnectionNotice &&
-    selectedSection !== null &&
-    parsedDiff.kind === "files" &&
-    NativeReviewDiffView !== null;
-  const showChangedFilesToggle = panes.supportsAuxiliaryPane && showChangedFilesPane;
-
-  const allFilesHidden = reviewFiles.length === 0 && fileFilter.hiddenCount > 0;
+  const returnToTree = () => {
+    commentSelection.clearSelection();
+    setTreeVisit((current) => current && { ...current, reading: false });
+  };
+  usePreventRemove(readingFromTree, ({ data }) => {
+    returnToTree();
+    // Only Back stops at the tree; leaving for another page goes through.
+    if (data.action.type !== "GO_BACK" && data.action.type !== "POP") {
+      navigation.dispatch(data.action);
+    }
+  });
   const listHeader = (() => {
     const children: ReactElement[] = [];
 
@@ -829,12 +936,18 @@ export function ReviewSheet(props: ReviewSheetProps) {
         selectedSection={selectedSection}
         showSectionToolbar={showSectionToolbar}
         showChangedFilesToggle={showChangedFilesToggle}
+        fileTreeToggle={
+          showChangedFilesPane && !panes.supportsAuxiliaryPane
+            ? { shown: treeShown, onPress: readingFromTree ? returnToTree : fileTree.toggle }
+            : null
+        }
+        guardBack={readingFromTree}
         selectedRepositoryKey={selectedRepository?.key ?? null}
         onSelectRepository={handleSelectRepository}
         fileFilter={fileFilter}
         onRefresh={handlePullToRefresh}
         onSelectSection={selectSection}
-        onReturnToThread={handleReturnToThread}
+        onReturnToThread={readingFromTree ? returnToTree : handleReturnToThread}
       />
 
       <ScreenContent>
@@ -873,43 +986,70 @@ export function ReviewSheet(props: ReviewSheetProps) {
               >
                 {listHeader}
                 <View className="min-w-0 flex-1" collapsable={false}>
-                  {/* oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity. */}
-                  <NativeReviewDiffView
-                    collapsable={false}
-                    testID="review-native-diff-view"
-                    loadingFallback={
-                      <View style={contentStatusContainerStyle}>
-                        <ContentStatus loading detail={gt`Loading diff…`} />
-                      </View>
-                    }
-                    refreshing={
-                      isPullRefreshing || isSelectedSectionPending || areFilePatchesPending
-                    }
-                    onPullToRefresh={() => void handlePullToRefresh()}
-                    style={StyleSheet.absoluteFill}
-                    appearanceScheme={selectedTheme}
-                    collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
-                    collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
-                    contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
-                    contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
-                    contentInsetTop={listHeader ? 0 : topContentInset}
-                    contentInsetBottom={effectiveBottomContentInset}
-                    nativeViewRef={nativeReviewDiffViewRef}
-                    rowHeight={nativeReviewDiffStyle.rowHeight}
-                    rowsJson={nativeBridge.rowsJson}
-                    selectedRowIdsJson={nativeBridge.selectedRowIdsJson}
-                    styleJson={nativeBridge.styleJson}
-                    themeJson={nativeBridge.themeJson}
-                    tokensPatchJson={nativeBridge.tokensPatchJson}
-                    tokensResetKey={nativeBridge.tokensResetKey}
-                    viewedFileIdsJson={nativeBridge.viewedFileIdsJson}
-                    onDebug={handleNativeDebug}
-                    onPressLine={commentSelection.onPressLine}
-                    onVisibleFileChange={handleVisibleFileChange}
-                    onToggleComment={nativeBridge.onToggleComment}
-                    onToggleFile={handleNativeToggleFile}
-                    onToggleViewedFile={handleNativeToggleViewedFile}
-                  />
+                  {treeShown ? (
+                    <View style={StyleSheet.absoluteFill} className="bg-sheet">
+                      <ReviewFileTree
+                        files={nativeReviewDiffData.files}
+                        tree={fileTree}
+                        selectedFileId={visitedFileId}
+                        onSelectFile={handleOpenFromTree}
+                        inset={{
+                          top: listHeader ? 0 : topContentInset,
+                          bottom: bottomContentInset,
+                        }}
+                        refreshControl={
+                          <RefreshControl
+                            refreshing={isPullRefreshing}
+                            onRefresh={() => void handlePullToRefresh()}
+                          />
+                        }
+                      />
+                    </View>
+                  ) : (
+                    // oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity.
+                    <NativeReviewDiffView
+                      collapsable={false}
+                      testID="review-native-diff-view"
+                      loadingFallback={
+                        openedPath === null ? (
+                          <View style={contentStatusContainerStyle}>
+                            <ContentStatus loading detail={gt`Loading diff…`} />
+                          </View>
+                        ) : (
+                          // One file draws too soon for a spinner to be more than a flash.
+                          <View />
+                        )
+                      }
+                      refreshing={
+                        isPullRefreshing || isSelectedSectionPending || areFilePatchesPending
+                      }
+                      onPullToRefresh={() => void handlePullToRefresh()}
+                      style={StyleSheet.absoluteFill}
+                      appearanceScheme={selectedTheme}
+                      collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
+                      collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
+                      contentResetKey={`${reviewCache.threadKey}:${shownDiffKey}`}
+                      contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
+                      contentInsetTop={listHeader ? 0 : topContentInset}
+                      contentInsetBottom={effectiveBottomContentInset}
+                      nativeViewRef={nativeReviewDiffViewRef}
+                      rowHeight={nativeReviewDiffStyle.rowHeight}
+                      rowsJson={nativeBridge.rowsJson}
+                      selectedRowIdsJson={nativeBridge.selectedRowIdsJson}
+                      styleJson={nativeBridge.styleJson}
+                      themeJson={nativeBridge.themeJson}
+                      tokensPatchJson={nativeBridge.tokensPatchJson}
+                      tokensResetKey={nativeBridge.tokensResetKey}
+                      viewedFileIdsJson={nativeBridge.viewedFileIdsJson}
+                      onDebug={handleNativeDebug}
+                      onPressLine={commentSelection.onPressLine}
+                      onVisibleFileChange={handleVisibleFileChange}
+                      onToggleComment={nativeBridge.onToggleComment}
+                      onToggleFile={handleNativeToggleFile}
+                      onExpandHunk={(event) => void handleExpandHunk(event)}
+                      onToggleViewedFile={handleNativeToggleViewedFile}
+                    />
+                  )}
                 </View>
               </View>
             </View>
@@ -982,13 +1122,17 @@ export function ReviewSheet(props: ReviewSheetProps) {
             action={commentSelection.selectionAction}
             onClear={commentSelection.clearSelection}
           />
-          {quotedToastCount > 0 ? (
+          {toast ? (
             <View
               pointerEvents="none"
               className="absolute inset-x-6 z-50"
               style={{ bottom: insets.bottom + 12 }}
             >
-              <Toast message={gt`Quoted in draft`} singleLine />
+              <Toast
+                message={toast.message}
+                tone={toast.tone}
+                singleLine={toast.tone === "default"}
+              />
             </View>
           ) : null}
         </View>

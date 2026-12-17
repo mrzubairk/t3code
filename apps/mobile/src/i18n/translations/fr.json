@@ -12001,6 +12001,8 @@
   "f685b6f885e3b148": "Retour à la discussion",
   "0bfb32fa43486ac7": "Masquer les fichiers modifiés",
   "e8ca66826fa1869f": "Afficher les fichiers modifiés",
+  "af9108e599eef9ba": "Masquer l’arborescence",
+  "58087f17fa326f0f": "Afficher l’arborescence",
   "2801b4df3a4d8ab8": "Sélectionner un diff",
   "7a5d1c9379d91c1d": "Dernier tour",
   "7e1351b99dc87a64": "Tour",
@@ -12022,6 +12024,17 @@
     "."
   ],
   "f9e124abc0696b12": "Vue native du diff indisponible. Affichage du patch brut.",
+  "3ca5dc33e8d2b986": "Autres lignes inchangées",
+  "113fabe9cc60a2d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ligne inchangée"],
+        "other": [["count"], " lignes inchangées"]
+      }
+    ]
+  ],
   "872ff6a35b52bd14": [["start"], " à ", ["end"]],
   "d5fee41d56b41893": "Extrait de fichier",
   "ceaff808ba0d18b9": ["Revue de la PR #", ["number"]],
@@ -12030,6 +12043,8 @@
   "c48d0a86cc82958b": "L’aperçu du fichier dépasse la limite de taille. Les compteurs incluent toutes les modifications.",
   "71ad2e0105adec60": "Impossible d’afficher l’aperçu du fichier.",
   "2c5bf0d0534bc852": "Impossible de charger le diff. Sélectionnez le fichier pour réessayer.",
+  "1a0f17b6de2f0455": "Impossible de charger les lignes inchangées de ce fichier.",
+  "7f7093c3dd4d29db": "Ce fichier a changé depuis le chargement du diff. Actualisez le diff pour le développer.",
   "8787cd7cbc42d9c9": "Sélectionnez un diff",
   "96e7eff0afd7ffac": "Actualiser le diff actuel",
   "9c239cd8bbce4799": "Nom du compte",

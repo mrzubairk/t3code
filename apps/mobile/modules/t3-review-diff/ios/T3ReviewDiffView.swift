@@ -25,6 +25,8 @@ private struct ReviewDiffNativeRow: Decodable, Sendable {
   let actionable: Bool?
   /** Where a cut line's note starts in `content`, in UTF-16 units. */
   let noteStart: Int?
+  /** A hunk row standing for hidden lines: which chevrons it offers (`up`, `down`, `both`, `all`). */
+  let expand: String?
 }
 
 private struct ReviewDiffNativeWordDiffRange: Decodable, Sendable {
@@ -369,6 +371,7 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
   let onPressLine = EventDispatcher()
   let onToggleComment = EventDispatcher()
   let onPressNotice = EventDispatcher()
+  let onExpandHunk = EventDispatcher()
   let onPullToRefresh = EventDispatcher()
 
   private let pullRefreshControl = UIRefreshControl()
@@ -404,6 +407,9 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     }
     contentView.onPressNotice = { [weak self] payload in
       self?.onPressNotice(payload)
+    }
+    contentView.onExpandHunk = { [weak self] payload in
+      self?.onExpandHunk(payload)
     }
     contentView.onDrawMetrics = { [weak self] metrics in
       self?.emitDebug("draw-metrics", metrics)
@@ -1116,9 +1122,13 @@ private struct ReviewDiffGeometryConfiguration: Equatable {
     if collapsedFileIds.contains(row.resolvedFileId) { return 0 }
     if row.kind == "notice" { return max(style.rowHeight * 2, 44) }
     if row.kind == "comment" { return collapsedCommentIds.contains(row.id) ? 44 : 124 }
+    if row.expand != nil { return max(style.rowHeight, reviewDiffExpandTargetSize) }
     return style.rowHeight
   }
 }
+
+/** Width of each chevron's tap target and the height of a row holding them. */
+private let reviewDiffExpandTargetSize: CGFloat = 44
 
 private struct ReviewDiffRowGeometryInput {
   let configuration: ReviewDiffGeometryConfiguration
@@ -1275,6 +1285,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   var onPressLine: (([String: Any]) -> Void)?
   var onToggleComment: ((String) -> Void)?
   var onPressNotice: (([String: Any]) -> Void)?
+  var onExpandHunk: (([String: Any]) -> Void)?
   var onDrawMetrics: (([String: Any]) -> Void)?
 
   private var stickyWidth: CGFloat {
@@ -1425,7 +1436,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
           height: &rowHeight, layouts: &nextCodeLayouts
         )
         maxWidthsByFileId[fileId] = max(maxWidthsByFileId[fileId] ?? 0, width)
-      case "hunk":
+      case "hunk" where row.expand == nil:
         // Hunk context can hold tabs and draws in its own font.
         let width = ceil(((row.text ?? "") as NSString).size(withAttributes: [.font: input.hunkFont, .ligature: 0]).width)
         maxWidthsByFileId[fileId] = max(maxWidthsByFileId[fileId] ?? 0, width)
@@ -1625,6 +1636,15 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return
     }
 
+    if row.kind == "hunk", let expand = row.expand {
+      onExpandHunk?([
+        "rowId": row.id,
+        "fileId": resolvedFileId(for: row),
+        "direction": expandDirection(expand, x: point.x),
+      ])
+      return
+    }
+
     if row.kind == "line" {
       onPressLine?(linePressPayload(for: row, gesture: "tap"))
       return
@@ -1637,6 +1657,17 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let rowY = rowOffsets[rowIndex] - verticalOffset
     let rect = CGRect(x: 0, y: rowY, width: max(bounds.width, viewportWidth), height: height(for: row))
     handleFileHeaderTap(row: row, rect: rect, point: point)
+  }
+
+  /** Chevrons fill the row from its start; the rest of it, or a lone `all` chevron, shows every line. */
+  private func expandDirection(_ expand: String, x: CGFloat) -> String {
+    let controls = expandControls(expand)
+    let index = Int(x / reviewDiffExpandTargetSize)
+    return controls.indices.contains(index) ? controls[index] : "all"
+  }
+
+  private func expandControls(_ expand: String) -> [String] {
+    expand == "both" ? ["up", "down"] : [expand]
   }
 
   @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
@@ -2552,12 +2583,65 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     (text as NSString).draw(in: rect, withAttributes: attributes)
   }
 
+  private func drawExpandControls(_ expand: String, text: String, rect: CGRect, context: CGContext) {
+    let controls = expandControls(expand)
+    for (index, control) in controls.enumerated() {
+      let center = CGPoint(x: (CGFloat(index) + 0.5) * reviewDiffExpandTargetSize, y: rect.midY)
+      drawExpandChevron(control, center: center, context: context)
+    }
+    let textX = CGFloat(controls.count) * reviewDiffExpandTargetSize
+    drawSingleLineText(
+      text,
+      rect: CGRect(
+        x: textX,
+        y: rect.midY - fileHeaderSubtextFont.lineHeight / 2,
+        width: max(24, viewportWidth - textX - style.fileHeaderHorizontalPadding),
+        height: fileHeaderSubtextFont.lineHeight
+      ),
+      color: theme.mutedText,
+      font: fileHeaderSubtextFont
+    )
+  }
+
+  /** Points at the code a tap reveals; `all` points both ways. */
+  private func drawExpandChevron(_ direction: String, center: CGPoint, context: CGContext) {
+    let halfWidth: CGFloat = 5
+    let rise: CGFloat = 5
+    context.saveGState()
+    context.setStrokeColor(theme.hunkText.cgColor)
+    context.setLineWidth(2)
+    context.setLineCap(.round)
+    context.setLineJoin(.round)
+    // `tipY` is above the arms for an up chevron and below them for a down one.
+    func chevron(armsY: CGFloat, tipY: CGFloat) {
+      context.move(to: CGPoint(x: center.x - halfWidth, y: armsY))
+      context.addLine(to: CGPoint(x: center.x, y: tipY))
+      context.addLine(to: CGPoint(x: center.x + halfWidth, y: armsY))
+    }
+    switch direction {
+    case "up":
+      chevron(armsY: center.y + rise / 2, tipY: center.y - rise / 2)
+    case "down":
+      chevron(armsY: center.y - rise / 2, tipY: center.y + rise / 2)
+    default:
+      let gap: CGFloat = 2.5
+      chevron(armsY: center.y - gap, tipY: center.y - gap - rise)
+      chevron(armsY: center.y + gap, tipY: center.y + gap + rise)
+    }
+    context.strokePath()
+    context.restoreGState()
+  }
+
   private func drawHunkRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext) {
     let fileId = resolvedFileId(for: row)
     let horizontalOffset = horizontalOffset(for: fileId)
     let contentWidth = contentWidth(for: fileId)
     theme.hunkBackground.setFill()
     context.fill(rect)
+    if let expand = row.expand {
+      drawExpandControls(expand, text: row.text ?? "", rect: rect, context: context)
+      return
+    }
 
     context.saveGState()
     context.clip(to: CGRect(x: stickyWidth, y: rect.minY, width: max(0, viewportWidth - stickyWidth), height: style.rowHeight))

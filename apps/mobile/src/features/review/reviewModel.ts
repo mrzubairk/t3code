@@ -10,6 +10,7 @@ import * as Order from "effect/Order";
 import { mSource, msg, plural, part } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
+import type { ReviewHiddenLines } from "./reviewDiffExpansion";
 
 export type ReviewSectionKind = "turn" | "working-tree" | "branch-range";
 export type ReviewGitSectionKind = Exclude<ReviewSectionKind, "turn">;
@@ -51,6 +52,8 @@ export interface ReviewRenderableHunkRow {
   readonly id: string;
   readonly header: string;
   readonly context: string | null;
+  /** Set where the unchanged lines before this hunk can be shown. */
+  readonly hidden?: ReviewHiddenLines;
 }
 
 export interface ReviewRenderableLineRow {

@@ -89,6 +89,7 @@ public class T3ReviewDiffModule: Module {
         "onPressLine",
         "onToggleComment",
         "onPressNotice",
+        "onExpandHunk",
         "onPullToRefresh"
       )
 

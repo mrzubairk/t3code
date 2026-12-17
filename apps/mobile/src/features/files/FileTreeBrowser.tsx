@@ -3,15 +3,12 @@ import { Button } from "../../components/ui/Button";
 import { LegendList } from "@legendapp/list/react-native";
 import type { ProjectEntry } from "@t3tools/contracts";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { PierreEntryIcon } from "../../components/PierreEntryIcon";
-import { cn } from "../../lib/cn";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import {
   buildFileTree,
@@ -19,6 +16,7 @@ import {
   type FileTreeNode,
   type VisibleFileTreeNode,
 } from "./fileTree";
+import { FileTreeRow } from "./FileTreeRow";
 
 const fileTreeCache = new WeakMap<ReadonlyArray<ProjectEntry>, ReadonlyArray<FileTreeNode>>();
 const OPTIMISTIC_SELECTION_TIMEOUT_MS = 1_000;
@@ -32,75 +30,6 @@ function cachedFileTree(entries: ReadonlyArray<ProjectEntry>): ReadonlyArray<Fil
   fileTreeCache.set(entries, tree);
   return tree;
 }
-
-const FileTreeRow = function FileTreeRow(props: {
-  readonly item: VisibleFileTreeNode;
-  readonly selected: boolean;
-  readonly expanded: boolean;
-  readonly loading: boolean;
-  readonly onPressDirectory: (path: string, expand: boolean) => void;
-  readonly onPreviewFile?: (path: string) => void;
-  readonly onPressFile: (path: string) => void;
-}) {
-  const { node, depth } = props.item;
-  const gt = useGT();
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={node.path}
-      accessibilityState={{ selected: props.selected }}
-      onPressIn={() => {
-        if (node.kind === "file") {
-          props.onPreviewFile?.(node.path);
-        }
-      }}
-      onPress={() => {
-        if (node.kind === "directory") {
-          props.onPressDirectory(node.path, !props.expanded);
-          return;
-        }
-        props.onPressFile(node.path);
-      }}
-      className={cn(
-        "mx-2 min-h-[46px] flex-row items-center gap-2 rounded-[12px] px-2 active:bg-subtle android:min-h-[48px]",
-        props.selected && "bg-thread-selected",
-      )}
-      style={{ paddingLeft: 8 + depth * 18 }}
-    >
-      {node.kind === "directory" ? (
-        <SymbolView
-          name={props.expanded ? "chevron.down" : "chevron.right"}
-          size={12}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
-      ) : (
-        <View className="w-3" />
-      )}
-      <PierreEntryIcon path={node.path} kind={node.kind} size={17} />
-      <Text
-        className={cn(
-          "min-w-0 flex-1 text-sm leading-normal",
-          props.selected
-            ? "font-t3-bold text-thread-selected-foreground"
-            : node.ignored
-              ? "font-t3-medium text-foreground-tertiary"
-              : "font-t3-medium text-foreground-secondary",
-        )}
-        numberOfLines={1}
-      >
-        {node.name}
-      </Text>
-      {node.kind === "directory" && props.expanded && props.loading ? (
-        <AppActivityIndicator
-          size="small"
-          accessibilityLabel={gt`Loading ${{ name: node.name }}`}
-        />
-      ) : null}
-    </Pressable>
-  );
-};
 
 export function FileTreeBrowser(props: {
   readonly revealSelection: (path: string | null) => void;
@@ -211,17 +140,33 @@ export function FileTreeBrowser(props: {
     }, OPTIMISTIC_SELECTION_TIMEOUT_MS);
     onSelectFile(path);
   };
-  const renderItem = ({ item }: { readonly item: VisibleFileTreeNode }) => (
-    <FileTreeRow
-      item={item}
-      selected={item.node.kind === "file" && item.node.path === selectedPath}
-      expanded={expandedPaths.has(item.node.path)}
-      loading={loadingDirectories.has(item.node.path)}
-      onPressDirectory={toggleDirectory}
-      onPreviewFile={onPreviewFile}
-      onPressFile={handleSelectFile}
-    />
-  );
+  const renderItem = ({ item: { node, depth } }: { readonly item: VisibleFileTreeNode }) => {
+    const isFile = node.kind === "file";
+    const expanded = expandedPaths.has(node.path);
+    return (
+      <FileTreeRow
+        path={node.path}
+        name={node.name}
+        kind={node.kind}
+        depth={depth}
+        ignored={node.ignored}
+        selected={isFile && node.path === selectedPath}
+        expanded={expanded}
+        trailing={
+          !isFile && expanded && loadingDirectories.has(node.path) ? (
+            <AppActivityIndicator
+              size="small"
+              accessibilityLabel={gt`Loading ${{ name: node.name }}`}
+            />
+          ) : null
+        }
+        onPressIn={isFile ? () => onPreviewFile?.(node.path) : undefined}
+        onPress={() =>
+          isFile ? handleSelectFile(node.path) : toggleDirectory(node.path, !expanded)
+        }
+      />
+    );
+  };
 
   const extraData = { expandedPaths, loadingDirectories, selectedPath };
 

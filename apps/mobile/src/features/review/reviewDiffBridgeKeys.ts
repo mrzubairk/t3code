@@ -19,7 +19,6 @@ export function buildNativeReviewTokensResetKey(input: {
   readonly scheme: HighlightScheme;
   readonly diff: string | null | undefined;
   readonly fileCount: number;
-  readonly rowCount: number;
 }): string {
   return [
     input.threadKey ?? "none",
@@ -27,6 +26,5 @@ export function buildNativeReviewTokensResetKey(input: {
     input.scheme,
     hashReviewDiffKey(input.diff),
     input.fileCount,
-    input.rowCount,
   ].join(":");
 }

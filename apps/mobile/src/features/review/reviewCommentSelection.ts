@@ -15,6 +15,7 @@ import {
   type ReviewCommentTarget as SharedReviewCommentTarget,
 } from "@t3tools/shared/reviewCommentFormat";
 
+import { reviewRowHidingExcerpt } from "./reviewDiffExpansion";
 import type { ReviewRenderableFile, ReviewRenderableLineRow } from "./reviewModel";
 import { mSource, msg } from "gt-react-native";
 import type { MessageResolver } from "../../i18n/messages";
@@ -409,6 +410,8 @@ export function relocateDraftReviewComments(
       return record;
     }
     const file = files.find((candidate) => candidate.path === record.filePath);
+    // The same text can also be on screen elsewhere; a comment on hidden lines stays with them.
+    if (file && reviewRowHidingExcerpt(file.rows, record.diff)) return record;
     const lines = file?.rows.filter((row): row is ReviewRenderableLineRow => row.kind === "line");
     const relocated = lines && relocateReviewComment(record, lines);
     if (!relocated) return record;

@@ -109,6 +109,36 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     borderPaint.style = Paint.Style.FILL
   }
 
+  /** Points at the code a tap reveals; `all` points both ways. */
+  fun drawExpandChevron(canvas: Canvas, centerX: Float, centerY: Float, direction: String) {
+    borderPaint.style = Paint.Style.STROKE
+    borderPaint.color = theme.hunkText
+    borderPaint.strokeWidth = 2f * density
+    borderPaint.strokeCap = Paint.Cap.ROUND
+    borderPaint.strokeJoin = Paint.Join.ROUND
+    val halfWidth = 5f * density
+    val rise = 5f * density
+    val path = Path()
+
+    // `tipY` is above the arms for an up chevron and below them for a down one.
+    fun chevron(armsY: Float, tipY: Float) {
+      path.moveTo(centerX - halfWidth, armsY)
+      path.lineTo(centerX, tipY)
+      path.lineTo(centerX + halfWidth, armsY)
+    }
+    when (direction) {
+      "up" -> chevron(centerY + rise / 2f, centerY - rise / 2f)
+      "down" -> chevron(centerY - rise / 2f, centerY + rise / 2f)
+      else -> {
+        val gap = 2.5f * density
+        chevron(centerY - gap, centerY - gap - rise)
+        chevron(centerY + gap, centerY + gap + rise)
+      }
+    }
+    canvas.drawPath(path, borderPaint)
+    borderPaint.style = Paint.Style.FILL
+  }
+
   fun drawFileIcon(canvas: Canvas, rect: RectF, changeType: String) {
     val color = when (changeType) {
       "new" -> theme.addText
@@ -299,6 +329,8 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
       var widest = 0f
       for (row in rows) {
         if (row.kind != "line" && row.kind != "hunk") continue
+        // Its label is cut to the viewport instead of scrolling with the code.
+        if (row.expand.isNotEmpty()) continue
         val rowTokens = if (row.kind == "line") tokens[row.id] else null
         val asciiWidth = asciiRowWidth(row, rowTokens)
         val measured = if (asciiWidth >= 0f) {

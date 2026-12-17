@@ -60,9 +60,8 @@ export function useNativeReviewDiffBridge(input: {
         scheme,
         diff,
         fileCount: data.files.length,
-        rowCount: data.rows.length,
       })}:${surfaceGeneration}`,
-    [data.files.length, data.rows.length, diff, scheme, sectionId, surfaceGeneration, threadKey],
+    [data.files.length, diff, scheme, sectionId, surfaceGeneration, threadKey],
   );
   const { acknowledgeTokenPatch, rejectTokenPatch, tokensPatchJson, updateVisibleRange } =
     useNativeReviewDiffHighlighting({

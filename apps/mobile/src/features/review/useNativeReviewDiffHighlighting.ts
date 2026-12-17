@@ -17,10 +17,6 @@ import {
   type NativeReviewVisibleRange,
 } from "./reviewDiffHighlightScheduler";
 
-function createEmptyTokenPatch(resetKey: string): string {
-  return JSON.stringify({ resetKey, tokensByRowId: {} });
-}
-
 export function useNativeReviewDiffHighlighting(input: {
   readonly files: ReadonlyArray<NativeReviewDiffFile>;
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
@@ -41,7 +37,7 @@ export function useNativeReviewDiffHighlighting(input: {
   const pendingPatchesRef = useRef<
     Array<{ resetKey: string; chunkIndex: number; json: string; rowIds: string[] }>
   >([]);
-  const [tokensPatchJson, setTokensPatchJson] = useState(() => createEmptyTokenPatch(resetKey));
+  const [tokensPatchJson, setTokensPatchJson] = useState<string>();
   const [scheduler] = useState(() =>
     createReviewDiffHighlightScheduler((range) =>
       setViewport((current) => ({ ...current, range })),
@@ -62,7 +58,7 @@ export function useNativeReviewDiffHighlighting(input: {
     pendingPatchesRef.current = [];
     // oxlint-disable-next-line react/set-state-in-effect -- Resetting the native highlighter clears the viewport and token-patch snapshots together.
     setViewport({ scope: viewportScope, range: null });
-    setTokensPatchJson(createEmptyTokenPatch(resetKey));
+    setTokensPatchJson(undefined);
     // A token reset need not produce another native range event. Reuse only an
     // observed viewport, with the same coalescing that lets a new jump replace it.
     if (previousRange) scheduler.update(previousRange);
@@ -199,7 +195,7 @@ export function useNativeReviewDiffHighlighting(input: {
     if (!head || payload.resetKey !== head.resetKey || payload.chunkIndex !== head.chunkIndex)
       return;
     pending.shift();
-    setTokensPatchJson(pending[0]?.json ?? createEmptyTokenPatch(head.resetKey));
+    setTokensPatchJson(pending[0]?.json);
   };
 
   const rejectTokenPatch = (payload: Readonly<Record<string, unknown>>) => {

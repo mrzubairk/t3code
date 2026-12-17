@@ -56,6 +56,8 @@ export interface NativeReviewDiffRow {
   readonly actionable?: boolean;
   /** Where a cut line's note starts in `content`. */
   readonly noteStart?: number;
+  /** Makes a hunk row stand for hidden lines, with the chevrons that show them. */
+  readonly expand?: "up" | "down" | "both" | "all";
 }
 
 export interface NativeReviewDiffWordDiffRange {
@@ -169,6 +171,13 @@ export interface NativeReviewDiffViewProps extends ViewProps {
   readonly onToggleComment?: (event: NativeSyntheticEvent<{ readonly commentId?: string }>) => void;
   readonly onPressNotice?: (
     event: NativeSyntheticEvent<{ readonly rowId?: string; readonly fileId?: string }>,
+  ) => void;
+  readonly onExpandHunk?: (
+    event: NativeSyntheticEvent<{
+      readonly rowId?: string;
+      readonly fileId?: string;
+      readonly direction?: "up" | "down" | "all";
+    }>,
   ) => void;
 }
 

@@ -14,6 +14,8 @@ import {
   type ReviewRenderableFile,
   type ReviewSectionItem,
 } from "./reviewModel";
+import { expandReviewFile } from "./reviewDiffExpansion";
+import { useReviewFileExpansion } from "./useReviewFileExpansion";
 
 import type {
   EnvironmentId,
@@ -266,7 +268,7 @@ export function useReviewDiffData(input: {
     },
     [lazySource, lazyFiles, scope, patches, queries, registry, seedIndices, hideTestFiles],
   );
-  const parsedDiff = useMemo<ReviewParsedDiff>(() => {
+  const collapsedDiff = useMemo<ReviewParsedDiff>(() => {
     if (!lazySource?.files) return applyReviewDiffMetadata(previewDiff, selectedSection, messages);
     const files = lazySource.files.map((stat, index) =>
       getCachedReviewFile(stat, lazySource.diffHash, patches[index], messages, locale),
@@ -280,6 +282,23 @@ export function useReviewDiffData(input: {
       notice: null,
     };
   }, [lazySource, previewDiff, selectedSection, patches, messages, locale]);
+  const { expansions, expand } = useReviewFileExpansion({
+    environmentId,
+    cwd,
+    section: selectedSection,
+  });
+  const parsedDiff = useMemo<ReviewParsedDiff>(
+    () =>
+      collapsedDiff.kind === "files" && expansions
+        ? {
+            ...collapsedDiff,
+            files: collapsedDiff.files.map((file) =>
+              expandReviewFile(file, expansions.get(file.path)),
+            ),
+          }
+        : collapsedDiff,
+    [collapsedDiff, expansions],
+  );
   const headerDiffSummary = useMemo(
     () => formatHeaderDiffSummary(parsedDiff, selectedSection?.files),
     [parsedDiff, selectedSection?.files],
@@ -351,6 +370,7 @@ export function useReviewDiffData(input: {
           ? parsedDiff.files
           : NO_REVIEW_FILES,
     loadVisibleFile,
+    expandHiddenLines: expand,
     isPending: patches.some((patch) => patch?._tag === "Initial" || patch?.waiting),
     headerDiffSummary,
     nativeReviewDiffData,

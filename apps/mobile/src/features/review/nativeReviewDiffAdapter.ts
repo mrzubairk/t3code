@@ -7,6 +7,7 @@ import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
 import * as Arr from "effect/Array";
 import { pipe } from "effect/Function";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
+import type { MessageResolver } from "../../i18n/messages";
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
 import { type MobileThemeId, type MobileThemeVariables } from "../../lib/mobileTheme";
 import { getMobileTerminalTheme, type TerminalAppearanceScheme } from "../terminal/terminalTheme";
@@ -15,10 +16,13 @@ import {
   getReviewFilePreviewState,
   type ReviewParsedDiff,
   type ReviewRenderableFile,
+  type ReviewRenderableHunkRow,
   type ReviewRenderableLineRow,
+  type ReviewRenderableRow,
 } from "./reviewModel";
 import type { ReviewInlineComment } from "./reviewCommentSelection";
-import { msg, mSource } from "gt-react-native";
+import { reviewRowHidingExcerpt, type ReviewHiddenLines } from "./reviewDiffExpansion";
+import { msg, mSource, part, plural } from "gt-react-native";
 
 const NATIVE_REVIEW_MAX_WORD_DIFF_RANGE_COUNT = 4;
 const NATIVE_REVIEW_MAX_WORD_DIFF_COVERAGE = 0.45;
@@ -165,7 +169,7 @@ export interface NativeReviewDiffCommentTarget {
   readonly lineIndex: number;
 }
 
-type NoticeText = (message: string) => string;
+type NoticeText = (message: NonNullable<Parameters<MessageResolver>[0]>) => string;
 
 export interface BuildNativeReviewDiffDataInput {
   readonly resolve?: NoticeText;
@@ -188,6 +192,7 @@ interface PreparedNativeReviewFileRows {
   /** One diff marker per source line, to match a note's excerpt against. */
   readonly changeMarkers: string;
   readonly lines: ReadonlyArray<ReviewRenderableLineRow>;
+  readonly sourceRows: ReadonlyArray<ReviewRenderableRow>;
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
   readonly commentTargetsByRowId: ReadonlyMap<string, NativeReviewDiffCommentTarget>;
   readonly rowIdByCommentLineId: ReadonlyMap<string, string>;
@@ -432,15 +437,47 @@ function addNativeWordDiffRanges(
   return nextRows;
 }
 
-function mapLineRow(
+// Never from a row's index, which moves as hidden lines open above it: native keys tokens by id.
+export function nativeReviewRowId(fileId: string, row: ReviewRenderableRow): string {
+  return `${fileId}:${row.kind}:${row.id}`;
+}
+
+function hiddenLinesText(hidden: ReviewHiddenLines, m: NoticeText): string {
+  if (hidden.loading) return m(msg("Loading…"));
+  const { count } = hidden;
+  if (count === null) return m(msg("More unchanged lines"));
+  return m(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} unchanged line`,
+        other: part`${{ count }} unchanged lines`,
+      },
+    )}`,
+  );
+}
+
+function mapHunkRow(
   file: ReviewRenderableFile,
-  row: ReviewRenderableLineRow,
-  rowIndex: number,
+  row: ReviewRenderableHunkRow,
+  m: NoticeText,
 ): NativeReviewDiffRow {
+  const { hidden } = row;
+  const header = hidden ? hiddenLinesText(hidden, m) : row.header;
+  return {
+    kind: "hunk",
+    id: nativeReviewRowId(file.id, row),
+    fileId: file.id,
+    text: row.context ? `${header}${hidden ? " · " : " "}${row.context}` : header,
+    ...(hidden ? { expand: hidden.controls } : {}),
+  };
+}
+
+function mapLineRow(file: ReviewRenderableFile, row: ReviewRenderableLineRow): NativeReviewDiffRow {
   const noteStart = cutLineNoteStart(row.content);
   return {
     kind: "line",
-    id: `${file.id}:line:${rowIndex}:${row.id}`,
+    id: nativeReviewRowId(file.id, row),
     fileId: file.id,
     content: row.content,
     change: row.change,
@@ -478,18 +515,13 @@ function prepareFileRows(
       : file.rows;
   const lineRows = sourceRows.filter((row): row is ReviewRenderableLineRow => row.kind === "line");
   let lineIndex = 0;
-  sourceRows.forEach((row, rowIndex) => {
+  sourceRows.forEach((row) => {
     if (row.kind === "hunk") {
-      rows.push({
-        kind: "hunk",
-        id: `${file.id}:hunk:${rowIndex}:${row.id}`,
-        fileId: file.id,
-        text: row.context ? `${row.header} ${row.context}` : row.header,
-      });
+      rows.push(mapHunkRow(file, row, m));
       return;
     }
 
-    const nativeRow = mapLineRow(file, row, rowIndex);
+    const nativeRow = mapLineRow(file, row);
     rows.push(nativeRow);
     rowIdByCommentLineId.set(row.id, nativeRow.id);
     commentTargetsByRowId.set(nativeRow.id, {
@@ -518,6 +550,7 @@ function prepareFileRows(
     filePath: file.path,
     changeMarkers: lineRows.map((line) => diffChangeMarker(line.change)).join(""),
     lines: lineRows,
+    sourceRows,
     // Pair source lines before inserting comments so comment rows cannot affect matching.
     rows: addNativeWordDiffRanges(rows, lineRows),
     commentTargetsByRowId,
@@ -542,8 +575,15 @@ function insertFileComments(
   }
 
   const commentsByEndIndex = new Map<number, ReviewInlineComment[]>();
+  const commentsByHidingRowId = new Map<string, ReviewInlineComment[]>();
   for (const comment of comments) {
     // A refresh can move the quoted lines; follow them before trusting the stored indices.
+    const hidingRow = reviewRowHidingExcerpt(file.sourceRows, comment.diff);
+    if (hidingRow) {
+      const rowId = nativeReviewRowId(file.fileId, hidingRow);
+      commentsByHidingRowId.set(rowId, [...(commentsByHidingRowId.get(rowId) ?? []), comment]);
+      continue;
+    }
     const found = findDiffExcerpt(file.lines, comment.diff, comment.startIndex) ?? comment;
     if (found.startIndex >= file.lines.length) continue;
     const endIndex = Math.min(found.endIndex, file.lines.length - 1);
@@ -559,8 +599,10 @@ function insertFileComments(
   let lineIndex = 0;
   for (const row of file.rows) {
     rows.push(row);
-    if (row.kind !== "line") continue;
-    for (const comment of commentsByEndIndex.get(lineIndex) ?? []) {
+    if (row.kind !== "line" && row.kind !== "hunk") continue;
+    const rowComments =
+      row.kind === "line" ? commentsByEndIndex.get(lineIndex) : commentsByHidingRowId.get(row.id);
+    for (const comment of rowComments ?? []) {
       rows.push({
         kind: "comment",
         id: comment.id,
@@ -571,7 +613,7 @@ function insertFileComments(
         commentSectionTitle: comment.sectionTitle,
       });
     }
-    lineIndex += 1;
+    if (row.kind === "line") lineIndex += 1;
   }
   file.commentedRows = { commentsKey, rows };
   return rows;
