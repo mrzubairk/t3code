@@ -1,3 +1,5 @@
+import { foldSearchText } from "@t3tools/shared/path";
+
 export type ReviewFileTreeRow<F> =
   | {
       readonly kind: "directory";
@@ -79,4 +81,17 @@ export function reviewFilesInTreeOrder<F extends { readonly path: string }>(
   return reviewFileTreeRows(files, new Set()).flatMap((row) =>
     row.kind === "file" ? [row.file] : [],
   );
+}
+
+/** Files whose path holds every word of `query`, so "api test" finds tests under an api folder. */
+export function filterReviewFiles<F extends { readonly path: string }>(
+  files: ReadonlyArray<F>,
+  query: string,
+): ReadonlyArray<F> {
+  const words = foldSearchText(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return files;
+  return files.filter((file) => {
+    const path = foldSearchText(file.path);
+    return words.every((word) => path.includes(word));
+  });
 }

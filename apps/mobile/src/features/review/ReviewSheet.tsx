@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -72,13 +72,14 @@ import {
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
 import {
+  ReviewFileFilter,
   ReviewFileStats,
   ReviewFileTree,
   useReviewFileTree,
   type ReviewFileTreeState,
   type ReviewNavigatorFile,
 } from "./ReviewFileTree";
-import { reviewFilesInTreeOrder } from "./reviewFileTreeRows";
+import { filterReviewFiles, reviewFilesInTreeOrder } from "./reviewFileTreeRows";
 import { buildReviewSectionMenu } from "./review-section-menu";
 import { reportShowcaseSceneRendered } from "../showcase/showcaseRenderSignal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -463,6 +464,8 @@ function ReviewFileNavigator({
     onSelectFile(fileId);
   };
   const gt = useGT();
+  const topInset = useContentTopInset();
+  const listRef = useRef<LegendListRef>(null);
 
   const renderFile = ({ item }: { readonly item: ReviewNavigatorFile }) => (
     <ReviewFileNavigatorRow
@@ -495,31 +498,39 @@ function ReviewFileNavigator({
         ]}
       />
       <ScreenContent insetHorizontal>
-        {tree.enabled ? (
-          <ReviewFileTree
-            files={files}
-            viewedFileIds={viewedFileIds}
-            tree={tree}
-            selectedFileId={selectedFileId}
-            onSelectFile={(fileId) => {
-              setFileSelection({ sectionId, fileId });
-              onOpenFromTree(fileId);
-            }}
-          />
-        ) : (
-          <LegendList
-            renderScrollComponent={NativeScrollView}
-            data={files}
-            // Rows keep their callback until extraData changes; it reads collapsed files.
-            extraData={[selectedFileId, viewedFileIds, handleSelectFile]}
-            keyExtractor={(file) => file.id}
-            estimatedItemSize={64}
-            recycleItems
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 8 }}
-            renderItem={renderFile}
-          />
-        )}
+        <ReviewFileFilter files={files} tree={tree} topInset={topInset} listRef={listRef}>
+          {(shownFiles) =>
+            tree.enabled ? (
+              <ReviewFileTree
+                listRef={listRef}
+                files={shownFiles}
+                viewedFileIds={viewedFileIds}
+                tree={tree}
+                selectedFileId={selectedFileId}
+                onSelectFile={(fileId) => {
+                  setFileSelection({ sectionId, fileId });
+                  onOpenFromTree(fileId);
+                }}
+              />
+            ) : (
+              <LegendList
+                ref={listRef}
+                renderScrollComponent={NativeScrollView}
+                data={shownFiles}
+                // Rows keep their callback until extraData changes; it reads collapsed files.
+                extraData={[selectedFileId, viewedFileIds, handleSelectFile]}
+                keyExtractor={(file) => file.id}
+                estimatedItemSize={64}
+                recycleItems
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                contentInsetAdjustmentBehavior="automatic"
+                contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 8 }}
+                renderItem={renderFile}
+              />
+            )
+          }
+        </ReviewFileFilter>
       </ScreenContent>
     </SheetPane>
   );
@@ -673,7 +684,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const reviewContentKey = selectedSection
     ? `${selectedSection.id}:${selectedRepository?.key ?? ""}`
     : null;
-  const fileTree = useReviewFileTree();
+  const fileTree = useReviewFileTree(reviewCache.threadKey);
+  const fileTreeListRef = useRef<LegendListRef>(null);
   // The file last opened from the tree, by path as ids change on refresh, and whether it still shows.
   const [treeVisit, setTreeVisit] = useState<{
     readonly contentKey: string | null;
@@ -840,8 +852,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
       loadVisibleFile(fileId, false, new Set([...collapsedFileIds, fileId]));
       return;
     }
-    // Done with the one file on screen, so the next one left to view takes its place.
-    const files = reviewFilesInTreeOrder(nativeReviewDiffData.files);
+    // Done with the one file on screen, so the next one left to view in the tree takes its place.
+    const files = reviewFilesInTreeOrder(
+      filterReviewFiles(nativeReviewDiffData.files, fileTree.filter),
+    );
     const index = files.findIndex((file) => file.id === fileId);
     const next = [...files.slice(index + 1), ...files.slice(0, index)].find(
       (file) => !viewedFileIdSet.has(file.id),
@@ -1022,23 +1036,30 @@ export function ReviewSheet(props: ReviewSheetProps) {
                 <View className="min-w-0 flex-1" collapsable={false}>
                   {treeShown ? (
                     <View style={StyleSheet.absoluteFill} className="bg-sheet">
-                      <ReviewFileTree
+                      <ReviewFileFilter
                         files={nativeReviewDiffData.files}
-                        viewedFileIds={viewedFileIdSet}
                         tree={fileTree}
-                        selectedFileId={visitedFileId}
-                        onSelectFile={handleOpenFromTree}
-                        inset={{
-                          top: listHeader ? 0 : topContentInset,
-                          bottom: bottomContentInset,
-                        }}
-                        refreshControl={
-                          <RefreshControl
-                            refreshing={isPullRefreshing}
-                            onRefresh={() => void handlePullToRefresh()}
+                        topInset={listHeader ? 0 : topContentInset}
+                        listRef={fileTreeListRef}
+                      >
+                        {(files) => (
+                          <ReviewFileTree
+                            listRef={fileTreeListRef}
+                            files={files}
+                            viewedFileIds={viewedFileIdSet}
+                            tree={fileTree}
+                            selectedFileId={visitedFileId}
+                            onSelectFile={handleOpenFromTree}
+                            bottomInset={bottomContentInset}
+                            refreshControl={
+                              <RefreshControl
+                                refreshing={isPullRefreshing}
+                                onRefresh={() => void handlePullToRefresh()}
+                              />
+                            }
                           />
-                        }
-                      />
+                        )}
+                      </ReviewFileFilter>
                     </View>
                   ) : (
                     // oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity.
