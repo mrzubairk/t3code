@@ -241,7 +241,10 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
         .removeCache(environmentId, "thread", threadId)
-        .pipe(Effect.mapError(mapDatabaseError("remove-thread")));
+        .pipe(
+          Effect.andThen(database.removeCache(environmentId, "review-viewed", threadId)),
+          Effect.mapError(mapDatabaseError("remove-thread")),
+        );
     }),
     loadServerConfig: Effect.fn("MobileEnvironmentCache.loadServerConfig")((environmentId) =>
       loadDecodedCache({

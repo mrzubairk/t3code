@@ -35,7 +35,6 @@ import {
 import { useHideTestFilesPreference } from "../pull-requests/usePullRequestFileFilter";
 
 const EMPTY_INLINE_REVIEW_COMMENTS = Object.freeze([]);
-const NO_REVIEW_FILES: ReadonlyArray<ReviewRenderableFile> = Object.freeze([]);
 type ParsedFilePatch = AsyncResult.AsyncResult<
   { source: ReviewDiffPreviewSource; parsed: ReviewParsedDiff },
   unknown
@@ -81,12 +80,14 @@ function getCachedReviewFile(
       deletionLines: [],
       rows: [],
       cacheKey: `${diffHash}:${stat.path}`,
+      revision: null,
     }),
     id: stat.path,
     path: stat.path,
     previousPath: stat.previousPath,
     additions: stat.additions,
     deletions: stat.deletions,
+    revision: stat.fingerprint ?? loaded?.revision ?? null,
     ...(patch?._tag === "Success"
       ? patch.value.source.truncated
         ? {
@@ -251,7 +252,7 @@ export function useReviewDiffData(input: {
     ),
   );
   const loadVisibleFile = useCallback(
-    (fileId: string | null, retry = false) => {
+    (fileId: string | null, retry = false, foldedFileIds?: ReadonlySet<string>) => {
       const index =
         fileId === null
           ? (seedIndices[0] ?? -1)
@@ -259,7 +260,7 @@ export function useReviewDiffData(input: {
       if (index < 0) return;
       setRequested((current) => {
         const previous = current.scope === scope ? current.indices : [];
-        const nearby = shownPatchIndices(lazyFiles ?? [], hideTestFiles, index);
+        const nearby = shownPatchIndices(lazyFiles ?? [], hideTestFiles, index, foldedFileIds);
         const added = nearby.filter((next) => !previous.includes(next));
         return added.length === 0 ? current : { scope, indices: [...previous, ...added] };
       });
@@ -362,13 +363,6 @@ export function useReviewDiffData(input: {
     parsedDiff: fileFilter.parsed,
     allFiles: parsedDiff.kind === "files" ? parsedDiff.files : EMPTY_REVIEW_FILES,
     fileFilter,
-    /** The section's files before the repository filter. */
-    sectionFiles:
-      sectionDiff.kind === "files"
-        ? sectionDiff.files
-        : parsedDiff.kind === "files"
-          ? parsedDiff.files
-          : NO_REVIEW_FILES,
     loadVisibleFile,
     expandHiddenLines: expand,
     isPending: patches.some((patch) => patch?._tag === "Initial" || patch?.waiting),

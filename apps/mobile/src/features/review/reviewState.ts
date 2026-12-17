@@ -29,10 +29,17 @@ const reviewSelectedSectionIdByThreadKeyAtom = Atom.family((threadKey: string) =
   ),
 );
 
-const reviewExpandedFileIdsByThreadKeyAtom = Atom.family((threadKey: string) =>
-  Atom.make(EMPTY_REVIEW_SECTION_FILE_IDS).pipe(
+type ReviewExpansionBySection = Readonly<
+  Record<string, Readonly<Record<string, boolean | undefined>> | undefined>
+>;
+
+const NO_REVIEW_EXPANSION: ReviewExpansionBySection = Object.freeze({});
+const NO_REVIEW_EXPANSION_ATOM = Atom.make(NO_REVIEW_EXPANSION).pipe(Atom.keepAlive);
+
+const reviewExpansionByThreadKeyAtom = Atom.family((threadKey: string) =>
+  Atom.make(NO_REVIEW_EXPANSION).pipe(
     Atom.keepAlive,
-    Atom.withLabel(`mobile:review:expanded-file-ids:${threadKey}`),
+    Atom.withLabel(`mobile:review:expansion:${threadKey}`),
   ),
 );
 
@@ -40,13 +47,6 @@ const reviewRevealedLargeFileIdsByThreadKeyAtom = Atom.family((threadKey: string
   Atom.make(EMPTY_REVIEW_SECTION_FILE_IDS).pipe(
     Atom.keepAlive,
     Atom.withLabel(`mobile:review:revealed-large-file-ids:${threadKey}`),
-  ),
-);
-
-const reviewViewedFileIdsByThreadKeyAtom = Atom.family((threadKey: string) =>
-  Atom.make(EMPTY_REVIEW_SECTION_FILE_IDS).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`mobile:review:viewed-file-ids:${threadKey}`),
   ),
 );
 
@@ -69,11 +69,10 @@ const reviewParsedDiffCacheAtom = Atom.make(() => ({
 export interface ReviewCacheForThread {
   readonly threadKey: string | null;
   readonly selectedSectionId: string | null;
-  readonly expandedFileIdsBySection: Readonly<Record<string, ReadonlyArray<string> | undefined>>;
+  readonly expansionBySection: ReviewExpansionBySection;
   readonly revealedLargeFileIdsBySection: Readonly<
     Record<string, ReadonlyArray<string> | undefined>
   >;
-  readonly viewedFileIdsBySection: Readonly<Record<string, ReadonlyArray<string> | undefined>>;
 }
 
 function buildThreadKey(input: {
@@ -99,26 +98,20 @@ export function useReviewCacheForThread(input: {
       ? reviewSelectedSectionIdByThreadKeyAtom(threadKey)
       : EMPTY_REVIEW_SELECTED_SECTION_ID_ATOM,
   );
-  const expandedFileIdsBySection = useAtomValue(
-    threadKey
-      ? reviewExpandedFileIdsByThreadKeyAtom(threadKey)
-      : EMPTY_REVIEW_SECTION_FILE_IDS_ATOM,
+  const expansionBySection = useAtomValue(
+    threadKey ? reviewExpansionByThreadKeyAtom(threadKey) : NO_REVIEW_EXPANSION_ATOM,
   );
   const revealedLargeFileIdsBySection = useAtomValue(
     threadKey
       ? reviewRevealedLargeFileIdsByThreadKeyAtom(threadKey)
       : EMPTY_REVIEW_SECTION_FILE_IDS_ATOM,
   );
-  const viewedFileIdsBySection = useAtomValue(
-    threadKey ? reviewViewedFileIdsByThreadKeyAtom(threadKey) : EMPTY_REVIEW_SECTION_FILE_IDS_ATOM,
-  );
 
   return {
     threadKey,
     selectedSectionId,
-    expandedFileIdsBySection,
+    expansionBySection,
     revealedLargeFileIdsBySection,
-    viewedFileIdsBySection,
   };
 }
 
@@ -129,32 +122,16 @@ export function setReviewSelectedSectionId(threadKey: string, sectionId: string 
   appAtomRegistry.set(reviewSelectedSectionIdByThreadKeyAtom(threadKey), sectionId);
 }
 
-export function updateReviewExpandedFileIds(
+export function setReviewFileExpanded(
   threadKey: string,
   sectionId: string,
-  update: (current: ReadonlyArray<string> | undefined) => ReadonlyArray<string> | undefined,
+  fileKey: string,
+  expanded: boolean | undefined,
 ): void {
-  const atom = reviewExpandedFileIdsByThreadKeyAtom(threadKey);
-  const current = appAtomRegistry.get(atom);
-  const nextValue = update(current[sectionId]);
-  appAtomRegistry.set(atom, {
+  appAtomRegistry.update(reviewExpansionByThreadKeyAtom(threadKey), (current) => ({
     ...current,
-    [sectionId]: nextValue,
-  });
-}
-
-export function updateReviewViewedFileIds(
-  threadKey: string,
-  sectionId: string,
-  update: (current: ReadonlyArray<string> | undefined) => ReadonlyArray<string> | undefined,
-): void {
-  const atom = reviewViewedFileIdsByThreadKeyAtom(threadKey);
-  const current = appAtomRegistry.get(atom);
-  const nextValue = update(current[sectionId]);
-  appAtomRegistry.set(atom, {
-    ...current,
-    [sectionId]: nextValue,
-  });
+    [sectionId]: { ...current[sectionId], [fileKey]: expanded },
+  }));
 }
 
 export function getReviewParsedDiffSourceCharacterCount(input: {

@@ -46,11 +46,16 @@ export function shownPatchIndices(
   files: ReadonlyArray<{ readonly path: string }>,
   hideTestFiles: boolean,
   index: number | null,
+  foldedPaths?: ReadonlySet<string>,
 ): ReadonlyArray<number> {
   const shown = files.flatMap((file, position) =>
     hideTestFiles && isTestChangedFile(file.path) ? [] : [position],
   );
   if (index === null) return shown.slice(0, 3);
   const position = shown.indexOf(index);
-  return position < 0 ? [index] : shown.slice(position, position + 3);
+  if (position < 0) return [index];
+  return shown
+    .slice(position)
+    .filter((next) => !foldedPaths?.has(files[next]!.path))
+    .slice(0, 3);
 }

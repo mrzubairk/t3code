@@ -36,6 +36,7 @@ function file(id: string, path: string, previousPath: string | null): ReviewRend
     path,
     previousPath,
     cacheKey: id,
+    revision: id,
     changeType: previousPath ? "rename-changed" : "change",
     additions: 1,
     deletions: 1,

@@ -72,3 +72,11 @@ export function reviewFileTreeRows<F extends { readonly path: string }>(
   visit(root, 0);
   return rows;
 }
+
+export function reviewFilesInTreeOrder<F extends { readonly path: string }>(
+  files: ReadonlyArray<F>,
+): ReadonlyArray<F> {
+  return reviewFileTreeRows(files, new Set()).flatMap((row) =>
+    row.kind === "file" ? [row.file] : [],
+  );
+}

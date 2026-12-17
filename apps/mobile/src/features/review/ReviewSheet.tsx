@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -48,7 +49,9 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
-import { useReviewCacheForThread } from "./reviewState";
+import { reviewViewedFilesAtom, setReviewFileViewed } from "../../state/review-viewed-files";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { setReviewFileExpanded, useReviewCacheForThread } from "./reviewState";
 import {
   isNativeReviewDiffDrawEvent,
   type NativeReviewDiffViewHandle,
@@ -75,6 +78,7 @@ import {
   type ReviewFileTreeState,
   type ReviewNavigatorFile,
 } from "./ReviewFileTree";
+import { reviewFilesInTreeOrder } from "./reviewFileTreeRows";
 import { buildReviewSectionMenu } from "./review-section-menu";
 import { reportShowcaseSceneRendered } from "../showcase/showcaseRenderSignal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -373,6 +377,7 @@ export function ReviewSelectionActionBar(props: {
 const ReviewFileNavigatorRow = function ReviewFileNavigatorRow(props: {
   readonly file: ReviewNavigatorFile;
   readonly selected: boolean;
+  readonly viewed: boolean;
   readonly onSelectFile: (fileId: string | null) => void;
 }) {
   const { file, selected, onSelectFile } = props;
@@ -386,14 +391,16 @@ const ReviewFileNavigatorRow = function ReviewFileNavigatorRow(props: {
         className={
           selected
             ? "text-xs font-t3-bold text-foreground"
-            : "text-xs font-t3-medium text-foreground-secondary"
+            : props.viewed
+              ? "text-xs font-t3-medium text-foreground-secondary opacity-60"
+              : "text-xs font-t3-medium text-foreground-secondary"
         }
         numberOfLines={2}
       >
         {file.path}
       </Text>
-      <View className="mt-1">
-        <ReviewFileStats file={file} />
+      <View className="mt-1 flex-row">
+        <ReviewFileStats file={file} viewed={props.viewed} />
       </View>
     </PaneListItem>
   );
@@ -405,6 +412,7 @@ interface ReviewFileNavigatorHandle {
 
 interface ReviewFileNavigatorProps {
   readonly files: ReadonlyArray<ReviewNavigatorFile>;
+  readonly viewedFileIds: ReadonlySet<string>;
   readonly sectionId: string | null;
   readonly tree: ReviewFileTreeState;
   readonly onSelectFile: (fileId: string | null) => void;
@@ -414,6 +422,7 @@ interface ReviewFileNavigatorProps {
 
 function ReviewFileNavigator({
   files,
+  viewedFileIds,
   sectionId,
   tree,
   onSelectFile,
@@ -459,6 +468,7 @@ function ReviewFileNavigator({
     <ReviewFileNavigatorRow
       file={item}
       selected={selectedFileId === item.id}
+      viewed={viewedFileIds.has(item.id)}
       onSelectFile={handleSelectFile}
     />
   );
@@ -488,6 +498,7 @@ function ReviewFileNavigator({
         {tree.enabled ? (
           <ReviewFileTree
             files={files}
+            viewedFileIds={viewedFileIds}
             tree={tree}
             selectedFileId={selectedFileId}
             onSelectFile={(fileId) => {
@@ -500,7 +511,7 @@ function ReviewFileNavigator({
             renderScrollComponent={NativeScrollView}
             data={files}
             // Rows keep their callback until extraData changes; it reads collapsed files.
-            extraData={[selectedFileId, handleSelectFile]}
+            extraData={[selectedFileId, viewedFileIds, handleSelectFile]}
             keyExtractor={(file) => file.id}
             estimatedItemSize={64}
             recycleItems
@@ -572,7 +583,6 @@ export function ReviewSheet(props: ReviewSheetProps) {
     allFiles,
     fileFilter,
     pendingReviewCommentCount,
-    sectionFiles,
     loadVisibleFile,
     expandHiddenLines,
     isPending: areFilePatchesPending,
@@ -616,19 +626,26 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const reviewFileNavigatorRef = useRef<ReviewFileNavigatorHandle>(null);
   const reviewFiles = parsedDiff.kind === "files" ? parsedDiff.files : [];
   // Hidden files keep their viewed and expanded state for when they are shown again.
-  const fileVisibility = useReviewFileVisibility({
-    threadKey: reviewCache.threadKey,
-    sectionId: selectedSection?.id ?? null,
-    files: allFiles,
-    sectionFiles,
-    cachedExpandedFileIds: selectedSection?.id
-      ? reviewCache.expandedFileIdsBySection[selectedSection.id]
-      : undefined,
-    cachedViewedFileIds: selectedSection?.id
-      ? reviewCache.viewedFileIdsBySection[selectedSection.id]
-      : undefined,
-  });
-  const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
+  const sectionId = selectedSection?.id ?? "";
+  const viewedFiles = useAtomValue(reviewViewedFilesAtom({ environmentId, threadId }));
+  const setFileViewed = useAtomCommand(setReviewFileViewed);
+  const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } =
+    useReviewFileVisibility({
+      files: allFiles,
+      expansion: reviewCache.expansionBySection[sectionId],
+      viewedRevisions: viewedFiles[sectionId],
+      onExpansionChange: (fileKey, expanded) => {
+        if (reviewCache.threadKey) {
+          setReviewFileExpanded(reviewCache.threadKey, sectionId, fileKey, expanded);
+        }
+      },
+      onViewedChange: (fileKey, revision) =>
+        void setFileViewed({ environmentId, threadId, sectionId, fileKey, revision }),
+    });
+  const viewedFileIdSet = new Set(viewedFileIds);
+  const viewedCount = nativeReviewDiffData.files.filter((file) =>
+    viewedFileIdSet.has(file.id),
+  ).length;
   const [toast, setToast] = useState<{
     readonly message: string;
     readonly tone: "default" | "warning";
@@ -767,7 +784,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const handleVisibleFileChange = (
     event: NativeSyntheticEvent<{ readonly fileId?: string | null }>,
   ) => {
-    loadVisibleFile(event.nativeEvent.fileId ?? null);
+    loadVisibleFile(event.nativeEvent.fileId ?? null, false, new Set(collapsedFileIds));
     reviewFileNavigatorRef.current?.setVisibleFile(event.nativeEvent.fileId ?? null);
   };
   const renderInspector = () => (
@@ -775,6 +792,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
       ref={reviewFileNavigatorRef}
       files={nativeReviewDiffData.files}
       sectionId={selectedSection?.id ?? null}
+      viewedFileIds={viewedFileIdSet}
       tree={fileTree}
       onSelectFile={(fileId) => void handleSelectFile(fileId)}
       onOpenFromTree={handleOpenFromTree}
@@ -806,13 +824,31 @@ export function ReviewSheet(props: ReviewSheetProps) {
     if (problem) setToast({ message: problem, tone: "warning" });
   };
 
+  const returnToTree = () => {
+    commentSelection.clearSelection();
+    setTreeVisit((current) => current && { ...current, reading: false });
+  };
+  const viewedSummary = (viewed: number) =>
+    gt`${{ viewed }} of ${{ total: nativeReviewDiffData.files.length }} viewed`;
   const handleNativeToggleViewedFile = (
     event: NativeSyntheticEvent<{ readonly fileId?: string }>,
   ) => {
     const { fileId } = event.nativeEvent;
-    if (fileId) {
-      toggleViewedFile(fileId);
+    if (!fileId || !toggleViewedFile(fileId)) return;
+    if (openedPath === null) {
+      // The files moving up as this one folds may not have loaded yet.
+      loadVisibleFile(fileId, false, new Set([...collapsedFileIds, fileId]));
+      return;
     }
+    // Done with the one file on screen, so the next one left to view takes its place.
+    const files = reviewFilesInTreeOrder(nativeReviewDiffData.files);
+    const index = files.findIndex((file) => file.id === fileId);
+    const next = [...files.slice(index + 1), ...files.slice(0, index)].find(
+      (file) => !viewedFileIdSet.has(file.id),
+    );
+    if (next) handleOpenFromTree(next.id);
+    else returnToTree();
+    setToast({ message: viewedSummary(viewedCount + 1), tone: "default" });
   };
 
   const handleRetryEnvironment = () => {
@@ -833,14 +869,11 @@ export function ReviewSheet(props: ReviewSheetProps) {
     selectedRepository?.name,
     headerDiffSummary.additions,
     headerDiffSummary.deletions,
+    viewedCount > 0 ? viewedSummary(viewedCount) : null,
   ]
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 
-  const returnToTree = () => {
-    commentSelection.clearSelection();
-    setTreeVisit((current) => current && { ...current, reading: false });
-  };
   usePreventRemove(readingFromTree, ({ data }) => {
     returnToTree();
     // Only Back stops at the tree; leaving for another page goes through.
@@ -903,6 +936,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     selectedRepository?.name,
     headerDiffSummary.additions,
     headerDiffSummary.deletions,
+    viewedCount > 0 ? viewedSummary(viewedCount) : null,
     pendingReviewCommentCount > 0
       ? gt`${plural(
           { count: pendingReviewCommentCount },
@@ -990,6 +1024,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                     <View style={StyleSheet.absoluteFill} className="bg-sheet">
                       <ReviewFileTree
                         files={nativeReviewDiffData.files}
+                        viewedFileIds={viewedFileIdSet}
                         tree={fileTree}
                         selectedFileId={visitedFileId}
                         onSelectFile={handleOpenFromTree}

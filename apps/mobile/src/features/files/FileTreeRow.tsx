@@ -15,6 +15,8 @@ export function FileTreeRow(props: {
   readonly selected: boolean;
   readonly expanded: boolean;
   readonly ignored?: boolean;
+  readonly faded?: boolean;
+  readonly accessibilityLabel?: string | undefined;
   readonly trailing?: ReactNode;
   readonly onPressIn?: () => void;
   readonly onPress: () => void;
@@ -23,7 +25,7 @@ export function FileTreeRow(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.path}
+      accessibilityLabel={props.accessibilityLabel ?? props.path}
       accessibilityState={{
         selected: props.selected,
         expanded: isDirectory ? props.expanded : undefined,
@@ -46,10 +48,13 @@ export function FileTreeRow(props: {
       ) : (
         <View className="w-3" />
       )}
-      <PierreEntryIcon path={props.path} kind={props.kind} size={17} />
+      <View className={cn(props.faded && "opacity-60")}>
+        <PierreEntryIcon path={props.path} kind={props.kind} size={17} />
+      </View>
       <Text
         className={cn(
           "min-w-0 flex-1 text-sm leading-normal",
+          props.faded && !props.selected && "opacity-60",
           props.selected
             ? "font-t3-bold text-thread-selected-foreground"
             : props.ignored

@@ -85,6 +85,8 @@ export interface ReviewRenderableFile {
   readonly noticeActionable?: boolean;
   /** The host left out this file's hunks as too large; it can be loaded on its own. */
   readonly withheld?: boolean;
+  /** Changes whenever the file's diff does; null while that isn't known. */
+  readonly revision: string | null;
   readonly path: string;
   readonly previousPath: string | null;
   readonly changeType: ChangeTypes;
@@ -536,6 +538,12 @@ function completePatchSource(file: FileDiffMetadata, rawPatch: string | null | u
   };
 }
 
+function reviewFileRevision(file: FileDiffMetadata, cacheKey: string): string {
+  if (file.newObjectId) return `${file.prevObjectId}..${file.newObjectId}`;
+  // Git prints no object ids for a rename or mode change that leaves the content alone.
+  return file.hunks.length === 0 ? `${file.type}:${file.prevMode}:${file.mode}` : cacheKey;
+}
+
 function mapRenderableFile(
   file: FileDiffMetadata,
   id: string,
@@ -550,6 +558,7 @@ function mapRenderableFile(
   return {
     id,
     cacheKey,
+    revision: reviewFileRevision(file, cacheKey),
     path,
     previousPath,
     changeType: file.type,
@@ -820,7 +829,14 @@ export function applyReviewDiffMetadata(
   }
   const files = previewDiff.files.map((file) => {
     const stat = stats.get(file.path);
-    return stat ? { ...file, additions: stat.additions, deletions: stat.deletions } : file;
+    return stat
+      ? {
+          ...file,
+          additions: stat.additions,
+          deletions: stat.deletions,
+          revision: stat.fingerprint ?? file.revision,
+        }
+      : file;
   });
   return { ...previewDiff, ...totals, files, fileCount: selectedSection.files.length, notice };
 }
