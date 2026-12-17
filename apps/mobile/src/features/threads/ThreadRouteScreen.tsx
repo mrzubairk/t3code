@@ -97,6 +97,8 @@ import {
   stagePendingTerminalLaunch,
 } from "../terminal/terminalLaunchContext";
 import type { ThreadDetailScreenProps } from "./ThreadDetailScreen";
+import { useThreadUsagePanel } from "./useThreadUsagePanel";
+import { useThreadUsageAction } from "./useThreadUsageAction";
 import { ThreadScreenBinding, ThreadScreenFallback, ThreadScreenHost } from "./ThreadScreenHost";
 import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
@@ -909,6 +911,15 @@ function ThreadRouteContent(
         interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
       }
     : null;
+  const usagePanel = useThreadUsagePanel({
+    threadKey: selectedThread
+      ? scopedThreadKey(selectedThread.environmentId, selectedThread.id)
+      : null,
+    instanceId: selectedThreadWithDraftSettings?.modelSelection.instanceId,
+    runId: selectedThread?.latestRun?.runId,
+    pendingRequestId:
+      requests.activePendingApproval?.requestId ?? requests.activePendingUserInput?.requestId,
+  });
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
   const delegatedFrom = selectedThread?.delegatedFrom ?? null;
@@ -1549,11 +1560,20 @@ function ThreadRouteContent(
   const activityMenu: AppBarMenu | null = activityItems.length
     ? { title: gt`More actions`, icon: "ellipsis", items: activityItems }
     : null;
+  const usageAction = useThreadUsageAction({
+    contextWindow: composer.contextWindow,
+    thread: selectedThreadWithDraftSettings,
+    providers: routeEnvironmentRuntime?.serverConfig?.providers,
+    panel: usagePanel,
+    // A question takes the panel's place above the composer.
+    disabled: requests.activePendingUserInput !== null,
+  });
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? gt`Thread`}
       subtitle={threadStatusLabel ?? undefined}
       activityMenu={activityMenu}
+      usageAction={usageAction}
       {...props.inspectorPresentation}
     />
   ) : null;
@@ -1604,6 +1624,7 @@ function ThreadRouteContent(
               originLabel={headerOriginLabel}
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
+              usageAction={usageAction}
               hasThreadCwd={selectedThreadCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
@@ -1640,6 +1661,8 @@ function ThreadRouteContent(
             : composer.activeWorkStartedAt
         }
         isCompacting={composer.isCompacting}
+        usagePanel={usagePanel}
+        contextWindow={composer.contextWindow}
         compactBeforeSend={composer.compactBeforeSend}
         runlessWorkActive={composer.runlessWorkActive}
         extensionStatuses={composer.extensionStatuses}

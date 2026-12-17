@@ -83,12 +83,16 @@ export function IconButton(props: IconButtonProps) {
         pointerEvents="none"
         className="absolute inset-0 items-center justify-center"
       >
-        <SymbolView
-          name={props.icon === "ellipsis" ? { ios: "ellipsis", android: "more_vert" } : props.icon}
-          size={iconSize * (props.iconScale ?? 1)}
-          tintColorClassName={iconTint}
-          type="monochrome"
-        />
+        {props.glyph ?? (
+          <SymbolView
+            name={
+              props.icon === "ellipsis" ? { ios: "ellipsis", android: "more_vert" } : props.icon
+            }
+            size={iconSize * (props.iconScale ?? 1)}
+            tintColorClassName={iconTint}
+            type="monochrome"
+          />
+        )}
       </View>
     </View>
   );

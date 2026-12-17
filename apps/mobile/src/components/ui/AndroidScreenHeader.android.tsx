@@ -15,8 +15,10 @@ import { useControlTheme } from "./useControlTheme";
 import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
 
 export interface AndroidHeaderAction {
+  readonly id?: string;
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
+  readonly glyph?: ReactNode;
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly loading?: boolean;
@@ -30,6 +32,7 @@ export interface AndroidHeaderAction {
 export function AndroidHeaderIconButton(props: {
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
+  readonly glyph?: ReactNode;
   readonly onPress?: () => void;
   readonly disabled?: boolean;
   readonly selected?: boolean;
@@ -150,11 +153,12 @@ export function AndroidScreenHeader(props: {
                   </View>
                 ) : (
                   <AndroidHeaderIconButton
-                    key={action.accessibilityLabel}
+                    key={action.id ?? action.accessibilityLabel}
                     accessibilityLabel={action.accessibilityLabel}
                     disabled={action.disabled}
                     selected={action.selected}
                     icon={action.icon}
+                    glyph={action.glyph}
                     iconScale={action.iconScale}
                     onPress={action.onPress}
                   />

@@ -28,17 +28,19 @@ export function IconButton(props: IconButtonProps) {
           : containerClassName,
       )}
     >
-      <SymbolView
-        name={props.icon}
-        size={24}
-        tintColorClassName={
-          props.disabled
-            ? "accent-icon-subtle"
-            : variant === "standard"
-              ? (props.tintColorClassName ?? iconTintClassName)
-              : iconTintClassName
-        }
-      />
+      {props.glyph ?? (
+        <SymbolView
+          name={props.icon}
+          size={24}
+          tintColorClassName={
+            props.disabled
+              ? "accent-icon-subtle"
+              : variant === "standard"
+                ? (props.tintColorClassName ?? iconTintClassName)
+                : iconTintClassName
+          }
+        />
+      )}
     </Pressable>
   );
 }

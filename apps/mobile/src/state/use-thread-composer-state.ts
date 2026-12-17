@@ -5,7 +5,12 @@ import * as Dialog from "../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
-import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
+import {
+  compactBeforeSendTokens,
+  deriveLatestContextWindowSnapshot,
+  keptProviderTurns,
+  latestProviderTurnTokenUsage,
+} from "@t3tools/client-runtime/state/context-window";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   runStopRequested,
@@ -478,6 +483,19 @@ export function useThreadComposerState(input: {
   const providerSubagentStatus = selectedThreadProjection
     ? deriveProviderSubagentStatus(selectedThreadProjection.projection)
     : null;
+
+  const contextWindow = (() => {
+    const projection = selectedThreadProjection?.projection;
+    if (!projection) return null;
+    const providerThread = projection.providerThreads.find(
+      (thread) => thread.id === projection.thread.activeProviderThreadId,
+    );
+    return deriveLatestContextWindowSnapshot(
+      selectedThreadVisibleTurnItems,
+      latestProviderTurnTokenUsage(keptProviderTurns(projection), projection, providerThread),
+      providerThread,
+    );
+  })();
 
   const activeThreadBusy = threadRuntimeIsActive(selectedThreadRuntime);
   const resumeCompactionTokens = (selection: ModelSelection | null, text: string, now: string) =>
@@ -1124,6 +1142,7 @@ export function useThreadComposerState(input: {
     ),
     providerSubagentStatus,
     isCompacting,
+    contextWindow,
     compactBeforeSend:
       compactTokens === null || selectedThreadKey === null
         ? null

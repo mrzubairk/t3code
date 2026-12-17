@@ -3,8 +3,12 @@ import type { ColorValue, TextInputInstance } from "react-native";
 import type { AppSymbolName } from "./AppSymbol";
 
 export interface AppBarAction {
+  /** Keeps the button mounted while its label changes. Defaults to the label. */
+  readonly id?: string;
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
+  /** Drawn in place of `icon` in the bar; a menu that holds the action still shows `icon`. */
+  readonly glyph?: ReactNode;
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly loading?: boolean;

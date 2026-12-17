@@ -1,6 +1,6 @@
 import { useGT } from "gt-react-native";
 
-import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
+import { AppBar, type AppBarAction, type AppBarMenu } from "../../components/ui/AppBar";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 
 /** A thread shown outside its route: in the inspector pane, or presented full screen with a close. */
@@ -13,10 +13,12 @@ export function ThreadInspectorHeader(
     readonly title: string;
     readonly subtitle?: string;
     readonly activityMenu?: AppBarMenu | null;
+    readonly usageAction?: AppBarAction | null;
   },
 ) {
   const gt = useGT();
   const menus = props.activityMenu ? [props.activityMenu] : [];
+  const usage = props.usageAction ? [props.usageAction] : [];
   if ("onMaximize" in props) {
     return (
       <AppBar
@@ -25,6 +27,7 @@ export function ThreadInspectorHeader(
         onBack={props.onBack}
         menus={menus}
         actions={[
+          ...usage,
           {
             accessibilityLabel: gt`Maximize thread`,
             icon: "arrow.up.left.and.arrow.down.right",
@@ -39,6 +42,7 @@ export function ThreadInspectorHeader(
       title={props.title}
       subtitle={props.subtitle}
       onClose={props.onClose}
+      actions={usage}
       menus={menus}
       accessibilityLabel={gt`Close thread`}
     />

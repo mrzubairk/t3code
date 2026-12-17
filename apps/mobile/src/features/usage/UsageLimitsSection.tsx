@@ -58,6 +58,76 @@ function useBarColor(driver: Driver): string | null {
   return kind ? colors[kind] : null;
 }
 
+/** A meter with an optional tick. `color` paints the fill while it has no tone. */
+export function UsageBar(props: {
+  readonly fill: number;
+  readonly tick: number | null;
+  readonly tone: "danger" | "warning" | null;
+  readonly color: string | null;
+}) {
+  const { fill, tick, tone } = props;
+  const [barWidth, setBarWidth] = useState(0);
+  const tickX =
+    tick === null || barWidth < 6
+      ? null
+      : Math.min(Math.max((barWidth * tick) / 100, 3), barWidth - 3);
+  const bar = (
+    <View
+      className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle"
+      style={barWidth > 0 ? { width: barWidth } : undefined}
+    >
+      <View
+        className={
+          tone === "danger"
+            ? "h-full rounded-full bg-red-500"
+            : tone === "warning"
+              ? "h-full rounded-full bg-amber-500"
+              : "h-full rounded-full bg-foreground"
+        }
+        style={[
+          { flex: fill },
+          tone === null && props.color ? { backgroundColor: props.color } : null,
+        ]}
+      />
+      <View style={{ flex: 100 - fill }} />
+    </View>
+  );
+  return (
+    <View
+      className="h-3 justify-center"
+      onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
+    >
+      {tickX === null ? (
+        bar
+      ) : (
+        <View className="h-1.5">
+          {/* Clip the same full-width bar so neither fill proportions nor corner radii change. */}
+          {(
+            [
+              [0, tickX - 3],
+              [tickX + 3, barWidth],
+            ] as const
+          ).map(([start, end]) => (
+            <View
+              key={start}
+              className="absolute top-0 bottom-0 overflow-hidden"
+              style={{ left: start, width: end - start }}
+            >
+              <View style={{ marginLeft: -start }}>{bar}</View>
+            </View>
+          ))}
+        </View>
+      )}
+      {tickX !== null ? (
+        <View
+          className="absolute top-px bottom-px w-0.5 rounded-full bg-foreground"
+          style={{ left: tickX - 1 }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string | null;
@@ -72,32 +142,6 @@ function WindowRow(props: {
   const pace = paceOf(window, now);
   const m = useMessages();
   const resetsIn = resetLabels(window, now, m)?.full;
-  const [barWidth, setBarWidth] = useState(0);
-  const tickX =
-    tick === null || barWidth < 6
-      ? null
-      : Math.min(Math.max((barWidth * tick) / 100, 3), barWidth - 3);
-  const bar = (
-    <View
-      className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle"
-      style={barWidth > 0 ? { width: barWidth } : undefined}
-    >
-      <View
-        className={
-          remaining <= 10
-            ? "h-full rounded-full bg-red-500"
-            : remaining <= 30
-              ? "h-full rounded-full bg-amber-500"
-              : "h-full rounded-full bg-foreground"
-        }
-        style={[
-          { flex: displayed },
-          remaining > 30 && props.color ? { backgroundColor: props.color } : null,
-        ]}
-      />
-      <View style={{ flex: 100 - displayed }} />
-    </View>
-  );
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
@@ -114,38 +158,12 @@ function WindowRow(props: {
           )}
         </Text>
       </View>
-      <View
-        className="h-3 justify-center"
-        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-      >
-        {tickX === null ? (
-          bar
-        ) : (
-          <View className="h-1.5">
-            {/* Clip the same full-width bar so neither fill proportions nor corner radii change. */}
-            {(
-              [
-                [0, tickX - 3],
-                [tickX + 3, barWidth],
-              ] as const
-            ).map(([start, end]) => (
-              <View
-                key={start}
-                className="absolute top-0 bottom-0 overflow-hidden"
-                style={{ left: start, width: end - start }}
-              >
-                <View style={{ marginLeft: -start }}>{bar}</View>
-              </View>
-            ))}
-          </View>
-        )}
-        {tickX !== null ? (
-          <View
-            className="absolute top-px bottom-px w-0.5 rounded-full bg-foreground"
-            style={{ left: tickX - 1 }}
-          />
-        ) : null}
-      </View>
+      <UsageBar
+        fill={displayed}
+        tick={tick}
+        tone={remaining <= 10 ? "danger" : remaining <= 30 ? "warning" : null}
+        color={props.color}
+      />
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
           <Text className="text-xs text-foreground-tertiary">

@@ -11,6 +11,7 @@ import type {
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
+import { IconButton } from "./IconButton";
 import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
@@ -290,8 +291,19 @@ export function AppBar(props: AppBarProps) {
       props.confirm ||
       closeInspector ? (
         <Toolbar placement="right">
-          {actions.map(({ loading, ...action }) =>
-            loading ? (
+          {actions.map(({ id, glyph, loading, ...action }) =>
+            glyph ? (
+              <Toolbar.Custom key={id ?? action.accessibilityLabel}>
+                <IconButton
+                  accessibilityLabel={action.accessibilityLabel}
+                  disabled={action.disabled}
+                  selected={action.selected}
+                  icon={action.icon}
+                  glyph={glyph}
+                  onPress={action.onPress}
+                />
+              </Toolbar.Custom>
+            ) : loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View
                   accessibilityLabel={action.accessibilityLabel}
@@ -302,7 +314,7 @@ export function AppBar(props: AppBarProps) {
               </Toolbar.Custom>
             ) : (
               <ScreenHeaderButton
-                key={action.accessibilityLabel}
+                key={id ?? action.accessibilityLabel}
                 {...action}
                 icon={iosIcon(action.icon)}
                 separateBackground={action.separateBackground ?? true}

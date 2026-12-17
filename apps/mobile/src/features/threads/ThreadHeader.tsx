@@ -47,6 +47,7 @@ export function ThreadHeader(props: {
   readonly subtitleAccent?: boolean;
   readonly gitControls: ThreadGitControlsProps;
   readonly activityMenu?: AppBarMenu | null;
+  readonly usageAction?: AppBarAction | null;
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
   readonly hasThreadCwd: boolean;
@@ -156,6 +157,10 @@ export function ThreadHeader(props: {
         }
       },
     });
+  }
+  if (props.usageAction) {
+    // Android folds every action but the first into a menu once there are three; Files stays out.
+    actions.splice(actions.length > 1 ? 1 : 0, 0, props.usageAction);
   }
   const threadMenu =
     gitMenu && props.activityMenu

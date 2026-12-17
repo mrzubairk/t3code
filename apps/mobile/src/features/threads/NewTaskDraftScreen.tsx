@@ -7,9 +7,10 @@ import { useComposerAttachmentActions } from "../../state/use-composer-attachmen
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
+import { useThreadUsagePanel } from "./useThreadUsagePanel";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
-import { scopedProjectKey } from "../../lib/scopedEntities";
+import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
@@ -740,8 +741,14 @@ export function NewTaskDraftScreen(props: {
 
   // Keep the current surface until the local draft selection is ready. Publishing
   // an empty loading surface here flashes between two already-cached threads.
-  if (!selectedProject) return null;
 
+  const usagePanel = useThreadUsagePanel({
+    threadKey: selectedProject
+      ? scopedThreadKey(selectedProject.environmentId, ThreadId.make(creationMetadata.threadId))
+      : null,
+    instanceId: flow.selectedModel?.instanceId,
+  });
+  if (!selectedProject) return null;
   const setupBlockReason =
     isIncomingShareReady && !isImportingShare
       ? cloneBlocksStart
@@ -1111,6 +1118,7 @@ export function NewTaskDraftScreen(props: {
         activityRun={null}
         activeWorkStartedAt={null}
         isCompacting={false}
+        usagePanel={usagePanel}
         creationState={null}
         activePendingApproval={null}
         activePendingApprovals={[]}
