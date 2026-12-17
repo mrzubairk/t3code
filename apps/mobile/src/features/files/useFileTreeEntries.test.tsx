@@ -36,7 +36,6 @@ type QueryState = {
 };
 
 const rootEntries: ProjectEntry[] = [{ kind: "directory", path: "src" }];
-const firstTarget = { cwd: "/first", environmentId: EnvironmentId.make("first") };
 
 const mocks = vi.hoisted(() => {
   const createState = () => ({
@@ -206,6 +205,11 @@ function setup(withBrowser = false) {
   const searchQuery: QueryState = { ...rootQuery, data: { entries: [], truncated: false } };
   state.searchQuery = searchQuery;
   const { requests } = state;
+  // The tree outlives its screen, so each test browses a workspace of its own.
+  const firstTarget = {
+    cwd: `/${expect.getState().currentTestName}`,
+    environmentId: EnvironmentId.make("first"),
+  };
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   let current: ReturnType<Hook>;
@@ -234,6 +238,7 @@ function setup(withBrowser = false) {
     container.remove();
   };
   return {
+    firstTarget,
     requests,
     rootQuery,
     searchQuery,
@@ -274,6 +279,9 @@ function setup(withBrowser = false) {
       renders = 0;
       const probe = <Probe {...firstTarget} searchQuery="" {...target} />;
       act(() => root.render(probe));
+    },
+    close() {
+      act(() => root.render(null));
     },
     load(path = "src", refresh = false) {
       renders = 0;
@@ -339,8 +347,8 @@ describe("file tree workspace state", () => {
       expect([...screen.current.loadingDirectories]).toEqual([]);
       screen.load();
       expect(screen.requests[1]!.query).toEqual({
-        environmentId: target.environmentId ?? firstTarget.environmentId,
-        input: { cwd: target.cwd ?? firstTarget.cwd, directoryPath: "src" },
+        environmentId: target.environmentId ?? screen.firstTarget.environmentId,
+        input: { cwd: target.cwd ?? screen.firstTarget.cwd, directoryPath: "src" },
       });
       await screen.succeed(1, [{ kind: "file", path: "src/second.ts" }]);
 
@@ -361,6 +369,11 @@ describe("file tree workspace state", () => {
       expect(screen.current.selectedPath).toBe("src/second.ts");
       expect(screen.current.entries.map((entry) => entry.path)).toEqual(["src", "src/second.ts"]);
       expect([...screen.current.loadedDirectories]).toEqual(["src"]);
+
+      screen.close();
+      screen.render();
+      expect([...screen.current.expandedPaths]).toEqual(["src"]);
+      expect(screen.current.selectedPath).toBe("src/first.ts");
     },
   );
 

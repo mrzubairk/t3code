@@ -151,6 +151,12 @@ export function FileTreeBrowser(props: {
     searchResultPaths: props.searchResultPaths,
   });
 
+  // Reopening a tree starts at the file last read, which can be far below the fold.
+  const [initialScrollIndex] = useState(() => {
+    const index = visibleNodes.findIndex((item) => item.node.path === selectedPath);
+    return index === -1 ? undefined : { index, viewPosition: 0.5 };
+  });
+
   const { revealSelection } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the controlled selection's ancestor directories in the file tree state
   useEffect(() => {
@@ -228,6 +234,7 @@ export function FileTreeBrowser(props: {
       alwaysBounceVertical
       className="flex-1"
       data={visibleNodes}
+      initialScrollIndex={initialScrollIndex}
       keyExtractor={(item) => item.node.path}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustsScrollIndicatorInsets

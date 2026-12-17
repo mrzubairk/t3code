@@ -76,6 +76,30 @@ function boundDirectories(current: ReturnType<typeof createDirectories>, preserv
   };
 }
 
+const MAX_SAVED_WORKSPACES = 8;
+/** Each workspace's tree as it was last shown, so reopening Files returns to the same place. */
+const savedWorkspaces = new Map<string, ReturnType<typeof createDirectories>>();
+
+function saveWorkspace(key: string, directories: ReturnType<typeof createDirectories>) {
+  savedWorkspaces.delete(key);
+  savedWorkspaces.set(key, boundDirectories(directories, false));
+  if (savedWorkspaces.size > MAX_SAVED_WORKSPACES)
+    savedWorkspaces.delete(savedWorkspaces.keys().next().value!);
+}
+
+// Requests belong to a visit, so returning cannot revive an old completion.
+function visitWorkspace(key: string) {
+  return {
+    ...createDirectories(),
+    ...savedWorkspaces.get(key),
+    target: {},
+    validatedDirectories: new Set<string>(),
+    errors: new Map<string, string>(),
+    loading: new Set<string>(),
+    isRefreshing: false,
+  };
+}
+
 function contradictsListing(path: string, parent: string, entries: ReadonlyArray<ProjectEntry>) {
   if (parent !== "" && !path.startsWith(`${parent}/`)) return false;
   const child = path.slice(parent === "" ? 0 : parent.length + 1).split("/")[0];
@@ -130,54 +154,26 @@ export function useFileTreeEntries(input: {
       : null,
   );
   const workspaceKey = JSON.stringify([environmentId, cwd]);
-  const [cache, setCache] = useState(() => ({
+  const [view, setView] = useState(() => ({
     key: workspaceKey,
-    workspaces: new Map([[workspaceKey, createDirectories()]]),
+    directories: visitWorkspace(workspaceKey),
   }));
-  const savedDirectories = cache.workspaces.get(workspaceKey) ?? createDirectories();
-  // Requests belong to a visit, so returning cannot revive an old completion.
-  const directories =
-    cache.key === workspaceKey
-      ? savedDirectories
-      : {
-          ...savedDirectories,
-          target: {},
-          validatedDirectories: new Set<string>(),
-          errors: new Map<string, string>(),
-          loading: new Set<string>(),
-          isRefreshing: false,
-        };
-  if (cache.key !== workspaceKey) {
-    const workspaces = new Map(cache.workspaces);
-    const previous = workspaces.get(cache.key);
-    if (previous) {
-      workspaces.set(
-        cache.key,
-        boundDirectories(
-          {
-            ...previous,
-            errors: new Map(),
-            loading: new Set(),
-            isRefreshing: false,
-          },
-          false,
-        ),
-      );
-    }
-    workspaces.delete(workspaceKey);
-    workspaces.set(workspaceKey, directories);
-    if (workspaces.size > 8) workspaces.delete(workspaces.keys().next().value!);
-    setCache({ key: workspaceKey, workspaces });
+  let { directories } = view;
+  if (view.key !== workspaceKey) {
+    directories = visitWorkspace(workspaceKey);
+    setView({ key: workspaceKey, directories });
   }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the tree's place for the next time this workspace's files open
+  useLayoutEffect(() => {
+    if (cwd !== null) saveWorkspace(workspaceKey, directories);
+  }, [cwd, workspaceKey, directories]);
   const setDirectories = (
     update: (current: ReturnType<typeof createDirectories>) => ReturnType<typeof createDirectories>,
   ) =>
-    setCache((current) => {
-      const previous = current.workspaces.get(workspaceKey);
-      if (!previous) return current;
-      const next = boundDirectories(update(previous));
-      if (next === previous) return current;
-      return { ...current, workspaces: new Map(current.workspaces).set(workspaceKey, next) };
+    setView((current) => {
+      if (current.key !== workspaceKey) return current;
+      const next = boundDirectories(update(current.directories));
+      return next === current.directories ? current : { ...current, directories: next };
     });
   const { target } = directories;
   const requestsByTarget = useRef(new WeakMap<object, ReturnType<typeof createRequests>>());

@@ -22,8 +22,11 @@ export interface AdaptiveWorkspaceActions {
     revealKey?: string,
   ) => () => void;
   readonly setPrimarySidebarSearchQuery: (query: string) => void;
-  /** Opens the inspector: its column where the window has one, otherwise a sheet. */
-  readonly showInspector: () => void;
+  /**
+   * Opens the inspector: its column where the window has one, otherwise a sheet. A pane that leads
+   * on to pages passes `openPage`, used instead of the sheet so Back returns to the pane.
+   */
+  readonly showInspector: (openPage?: () => void) => void;
   readonly toggleAuxiliaryPane: () => void;
   readonly togglePrimarySidebar: () => void;
   /** Shows the sidebar, setting aside the keyboard or an inspector that took its room. */

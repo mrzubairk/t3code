@@ -21,14 +21,15 @@ screen never asks which platform or window width it is on.
    - _Expanded_: sidebar, content and inspector columns.
    - _Medium_ (600–720pt wide): the sidebar sits beside a list and floats over a page.
    - _Compact_ (under 600pt either way): the sidebar is the root, and pages push.
-   - Where the inspector column does not fit, the inspector is a sheet.
+   - Where the inspector column does not fit, the inspector is a sheet. Files is a page instead,
+     because it leads on to file pages and Back must return to the tree.
 
    The workspace tabs, dock and toolbars live in `features/layout/workspace`. Stacks nested in a
    sheet or popover, and screens rendered under a route of their own, also come from here.
 
 3. **Feature screens.** A screen places content by role. It draws one `AppBar` (or `SheetHeader`
    for a form sheet), renders its page, declares its inspector panes with `<Inspector>`, and asks
-   for them with `showInspector()`. The shell decides between column and sheet. Choosing a route,
+   for them with `showInspector()`. The shell decides between column, sheet and page. Choosing a route,
    a component, header options or an inset by width or platform here is the bug this structure
    exists to prevent.
 4. **Design system.** Every pane, page, sheet and modal has an `AppBar` with the same contract on

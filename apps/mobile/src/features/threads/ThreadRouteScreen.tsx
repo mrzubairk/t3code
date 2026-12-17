@@ -973,7 +973,12 @@ function ThreadRouteContent(
     }
     navigation.setParams({ inspector: undefined });
     setChosenInspectorMode(props.renderInspector === undefined ? "files" : "route");
-    showInspector();
+    showInspector(() =>
+      navigation.navigate("ThreadFiles", {
+        environmentId: String(selectedThread.environmentId),
+        threadId: String(selectedThread.id),
+      }),
+    );
   };
   const handleOpenAgentsInspector = () => {
     if (selectedThread === null) {
@@ -1019,21 +1024,13 @@ function ThreadRouteContent(
     ) : null;
   const renderFilesInspector = () =>
     selectedThread !== null && selectedThreadCwd !== null ? (
-      <InspectorSheetContext.Consumer>
-        {(closeInspectorSheet) => (
-          <ThreadFileNavigatorPane
-            cwd={selectedThreadCwd}
-            environmentId={selectedThread.environmentId}
-            projectName={selectedThreadProject?.title ?? gt`Files`}
-            selectedPath={null}
-            onSelectFile={(path) =>
-              closeInspectorSheet
-                ? closeInspectorSheet(() => handleSelectInspectorFile(path))
-                : handleSelectInspectorFile(path)
-            }
-          />
-        )}
-      </InspectorSheetContext.Consumer>
+      <ThreadFileNavigatorPane
+        cwd={selectedThreadCwd}
+        environmentId={selectedThread.environmentId}
+        projectName={selectedThreadProject?.title ?? gt`Files`}
+        selectedPath={null}
+        onSelectFile={handleSelectInspectorFile}
+      />
     ) : null;
   const renderPreviewInspector = () =>
     previewTarget ? (
